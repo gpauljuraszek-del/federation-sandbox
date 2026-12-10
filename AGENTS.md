@@ -19,7 +19,7 @@ Start with [the repository README](README.md) for live task links, instructions 
 
 ## Review record (machine-checked)
 
-After reviewing the exact head, post this block as a PR review (`gh pr review N --comment --body-file record.md`) or comment. A PR review re-runs the gating `review-record` check on the PR head. A plain comment is only read the next time that check runs (push, PR edit or re-run), and editing or deleting it later does not re-run anything, so prefer a PR review. Keys and the `review-record` label are case-sensitive; values of the family, verdict and SHA fields are not. Each line starts with a key; two keys may share a line when separated by two spaces.
+After reviewing the exact head, post this block as a PR review (`gh pr review N --comment --body-file record.md`) or comment. A PR review re-runs the gating `review-record` check on the PR head. A plain comment is only read the next time that check runs (push, PR edit or re-run), and editing or deleting it later does not re-run anything, so prefer a PR review. To change a verdict, post a new record: editing a review does not change its place in the order (reviews are ordered by submission time, comments by last edit). Keys and the `review-record` label are case-sensitive; values of the family, verdict and SHA fields are not. Each line starts with a key; two keys may share a line when separated by two spaces.
 
 ````
 ```review-record

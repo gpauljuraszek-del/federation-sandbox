@@ -13,8 +13,9 @@ GitHub API (read-only GITHUB_TOKEN) and looks for fenced blocks like:
 
 The latest valid record wins. It passes only if the families differ and are
 both known, reviewed_sha equals the PR's current head SHA, and the verdict is
-approve. All seats share one GitHub account, so this proves that a
-family-different review of the exact head was recorded, not who wrote it.
+approve. All seats share one GitHub account, so a passing check means a record
+*claiming* a family-different review of the exact head exists, not who wrote it,
+which model ran, or that the commands were run.
 
 Exit status: 0 pass, 1 fail, 2 error (missing input or API failure).
 """
@@ -40,22 +41,35 @@ class RecordError(ValueError):
     """A review-record block that cannot be used."""
 
 
+TOKEN = re.compile(r"(`+)|<!--")
+
+
 def visible(line, hidden):
-    """Remove <!-- ... --> text from one line. Returns (visible_text, still_hidden)."""
-    out = []
-    while line:
+    """Remove <!-- ... --> text from one line. Returns (visible_text, still_hidden).
+
+    A <!-- inside an inline code span (`...`) on the same line is literal text, as in rendered Markdown.
+    """
+    out, pos = [], 0
+    while pos < len(line):
         if hidden:
-            end = line.find("-->")
+            end = line.find("-->", pos)
             if end < 0:
                 return "".join(out), True
-            hidden, line = False, line[end + 3:]
+            hidden, pos = False, end + 3
+            continue
+        match = TOKEN.search(line, pos)
+        if not match:
+            out.append(line[pos:])
+            break
+        out.append(line[pos:match.start()])
+        if match.group(1):
+            run = match.group(1)
+            close = re.search(r"(?<!`)" + re.escape(run) + r"(?!`)", line[match.end():])
+            stop = match.end() + close.end() if close else match.end()
+            out.append(line[match.start():stop])
+            pos = stop
         else:
-            start = line.find("<!--")
-            if start < 0:
-                out.append(line)
-                break
-            out.append(line[:start])
-            hidden, line = True, line[start + 4:]
+            hidden, pos = True, match.end()
     return "".join(out), hidden
 
 

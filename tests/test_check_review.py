@@ -131,6 +131,11 @@ class ExtractTests(unittest.TestCase):
         after_comment = "<!-- note -->\n" + block()
         self.assertEqual(len(extract_blocks(after_comment)), 1)
 
+    def test_html_opener_inside_inline_code_does_not_hide_a_record(self):
+        for lead in ("The HTML opener is `<!--`.\n\n", "Use ``<!-- x`` to hide.\n\n", "`a` then `<!--` then `b`\n\n"):
+            self.assertEqual(len(extract_blocks(lead + block())), 1, lead)
+        self.assertEqual(extract_blocks("An unclosed `tick <!-- hides\n" + block()), [])
+
     def test_unclosed_fence_is_not_a_record(self):
         self.assertEqual(extract_blocks("```review-record\nbuilder: x\n"), [])
 
