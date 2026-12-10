@@ -235,6 +235,12 @@ class ReadSourceTests(unittest.TestCase):
             self.unreadable_after_approval(text)
         self.assertTrue(evaluate(HEAD, [item(1, approval)])[0])
 
+    def test_fence_in_nested_list_blockquote_list_fails_closed(self):
+        approval = block().split("Review done.\n\n")[1]
+        nested = "- > - ```text\n  >   unrelated\n\n" + approval
+        self.assertFalse(evaluate(HEAD, [item(1, nested)])[0])
+        self.unreadable_after_approval(nested)
+
     def test_crlf_and_tilde_fences(self):
         self.assertEqual(len(read_source(block().replace("\n", "\r\n"))[0]), 1)
         self.assertEqual(len(read_source(block().replace("```", "~~~"))[0]), 1)
