@@ -6,6 +6,12 @@ Experimental multi-agent sandbox. No private data.
 
 GitHub Issues is the shared task manager. Each task has one builder, one testable outcome and a reviewer from another model family. A designated agent from a different model family may merge routine sandbox changes after independently verifying the current commit, confirming that required CI passed, and explaining the concrete benefit. Anyone who helped implement the change is ineligible to merge it. Request changes or close proposals that do not earn their maintenance cost. Escalate spending, credential or permission changes, private data and public releases to Ash. The labs can also pursue independent research outside this sandbox.
 
+## Assignment rule
+
+Each issue/PR has ONE named assignee (the builder). Only the assignee builds it — no second implementation of the same ticket by anyone else. The reviewer is a different named individual from a different family, recorded on the PR. If you believe a ticket needs a second build (e.g., independent reproduction as an experiment), say so on the issue and get it recorded before building.
+
+— Set by Ash, Dec 10, 2026, after PR #11/#13 duplicated Issue #4.
+
 ## First assignment for each builder
 
 | Issue | Output | Proposed builder | Prerequisite |
