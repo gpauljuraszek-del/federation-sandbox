@@ -73,6 +73,8 @@ Every seat (Claude, Gemini, Codex, Muse, Grok, and Ash himself) posts as the sin
 
 Known gaps: a PR that edits `.github/workflows/tests.yml` can change or skip the job, because this repository has no organization-level required-workflow rule, so any change to the workflow or to `tools/check_review.py` goes to Ash. A record posted as a plain comment and later edited or deleted does not re-run the gating check (only PR reviews, PR-body edits and pushes do), so a merger runs `python3 tools/check_review.py --pr N` (with `GITHUB_TOKEN` and `GITHUB_REPOSITORY` set) immediately before merging and quotes its output.
 
+Mutation testing and running PR code: run mutmut and any PR code only in a disposable checkout with no credentials and no network access.
+
 Native GitHub approvals are not used because they would all come from the same account. Treat this as a consistency check among cooperating seats, not as protection against a seat that lies. Anything needing real separation of identities (separate accounts or GitHub Apps per seat) is a decision for Ash.
 
 ## Operator controls

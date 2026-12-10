@@ -39,7 +39,7 @@ FAMILIES = ("claude", "gpt", "gemini", "grok", "muse", "other")
 VERDICTS = ("approve", "request-changes")
 KEYS = ("builder_family", "reviewer_family", "builder", "reviewer", "reviewed_sha", "verdict", "commands")
 REQUIRED = KEYS
-KEY_AT = re.compile(r"(?:^|\s{2,})(" + "|".join(KEYS) + r"):[ \t]*")
+KEY_AT = re.compile(r"(?:^| {2,})(" + "|".join(KEYS) + r"):[ \t]*")
 UNKNOWN_KEY = re.compile(r"^\s*[A-Za-z_][\w-]*:\s")
 OPEN_FENCE = re.compile(r"^ {0,3}(?:(`{3,})[ \t]*([^`\s]*)[^`]*|(~{3,})[ \t]*(\S*).*)$")
 RAW_HTML = re.compile(r"<[A-Za-z/!?]")
@@ -175,6 +175,15 @@ def evaluate(head_sha, items):
             return False, "No valid review-record. " + "; ".join(f"{src}: {msg}" for _, _, src, msg in problems)
         return False, "No review-record block found in the PR body, comments or reviews."
     stamp, found_at, source, record = records[-1]
+    body_records = [r for r in records if r[2] == "PR body"]
+    body_problems = [p for p in problems if p[2] == "PR body"]
+    if (body_records or body_problems) and any(r[2] != "PR body" for r in records):
+        # The PR body's last edit time is unknown, so it may be the newest record.
+        others = [judge(r[3], head_sha, "x")[0] for r in records if r[2] != "PR body"]
+        if body_problems or any(judge(r[3], head_sha, "x")[0] != others[-1] for r in body_records):
+            return False, "The PR body holds a review record whose edit time is unknown and that could change the outcome; post the record as a PR review instead."
+        records = [r for r in records if r[2] != "PR body"]
+        stamp, found_at, source, record = records[-1]
     unreadable = [f"{src}: {msg}" for st, at, src, msg in problems if at > found_at or (st == stamp and src != source)]
     if unreadable:
         # A newer (or same-instant) record that cannot be read may have been meant to withdraw the approval.
@@ -230,7 +239,9 @@ def collect(repo, number, token, base="https://api.github.com"):
     """
     prefix = f"{base}/repos/{repo}"
     pr = api_get(f"{prefix}/pulls/{number}", token)
-    items = [((pr.get("created_at", ""), 0, 0), "PR body", pr.get("body") or "")]
+    # The API has no time for the last edit of a PR body, so a record in it has no known
+    # position. evaluate() treats a record-bearing PR body as a possible later record.
+    items = [(("", 0, 0), "PR body", pr.get("body") or "")]
     for c in api_get(f"{prefix}/issues/{number}/comments?per_page=100", token):
         stamp = c.get("updated_at") or c["created_at"]
         items.append(((stamp, 1, c["id"]), f"comment {c['id']}", c.get("body") or ""))

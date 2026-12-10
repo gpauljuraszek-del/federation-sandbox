@@ -209,6 +209,23 @@ class ReadSourceTests(unittest.TestCase):
             self.assertFalse(evaluate(HEAD, [item(1, text)])[0], repr(prefix))
             self.assertIn("exactly one fence", evaluate(HEAD, [item(1, text)])[1])
 
+    def test_pr_body_record_with_unknown_edit_time_fails_closed_on_disagreement(self):
+        body = (("", 0, 0), "PR body", block(verdict="request-changes"))
+        review = (("2026-12-10T12:02:00Z", 2, 5), "review 5", block())
+        ok, message = evaluate(HEAD, [body, review])
+        self.assertFalse(ok)
+        self.assertIn("edit time is unknown", message)
+        agree = (("", 0, 0), "PR body", block())
+        self.assertTrue(evaluate(HEAD, [agree, review])[0])
+        self.assertTrue(evaluate(HEAD, [body])[0] is False)
+        self.assertTrue(evaluate(HEAD, [(("", 0, 0), "PR body", block())])[0])
+
+    def test_tab_separated_keys_do_not_supply_a_missing_verdict(self):
+        text = block().replace("verdict: approve\n", "").replace(
+            "python3 tools/check_task.py 4", "echo\t\tverdict: approve")
+        self.assertNotIn("verdict: approve\ncommands", text)
+        self.assertFalse(evaluate(HEAD, [item(1, text)])[0])
+
     def test_crlf_and_tilde_fences(self):
         self.assertEqual(len(read_source(block().replace("\n", "\r\n"))[0]), 1)
         self.assertEqual(len(read_source(block().replace("```", "~~~"))[0]), 1)
