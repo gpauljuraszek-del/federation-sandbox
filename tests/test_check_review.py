@@ -191,6 +191,15 @@ class ReadSourceTests(unittest.TestCase):
         self.assertFalse(evaluate(HEAD, [item(1, wrapped)])[0])
         self.assertEqual(len(read_source(block().replace("\n", "\r"))[0]), 1)
 
+    def test_invisible_characters_fail_closed(self):
+        withdrawal = block(verdict="request-changes")
+        approval = block().split("Review done.\n\n")[1]
+        for char in ("\ufeff", "\u200b", "\u2028", "\x00", "\x0b"):
+            message = self.unreadable_after_approval(char + withdrawal)
+            self.assertIn("invisible or control", message, repr(char))
+            wrapped = char + "````text\nExample only\n" + approval
+            self.assertFalse(evaluate(HEAD, [item(1, wrapped)])[0], repr(char))
+
     def test_crlf_and_tilde_fences(self):
         self.assertEqual(len(read_source(block().replace("\n", "\r\n"))[0]), 1)
         self.assertEqual(len(read_source(block().replace("```", "~~~"))[0]), 1)

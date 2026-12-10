@@ -19,7 +19,8 @@ which model ran, or that the commands were run.
 
 A source (body, comment or review) that has a line opening a review-record fence must be
 plain: that closed column-0 fence is the only fence in it, with no raw HTML (a '<' followed
-by a letter, '/', '!' or '?'), and no quoted, indented or second copy. Otherwise the source
+by a letter, '/', '!' or '?'), no invisible or control characters (BOM, zero-width space),
+and no quoted, indented or second copy. Otherwise the source
 is unreadable, and an unreadable source after the latest valid record makes the check fail,
 so markup cannot hide or swallow a withdrawal. The scan does not emulate Markdown.
 
@@ -30,6 +31,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 import urllib.error
 import urllib.request
 
@@ -41,7 +43,8 @@ KEY_AT = re.compile(r"(?:^|\s{2,})(" + "|".join(KEYS) + r"):[ \t]*")
 UNKNOWN_KEY = re.compile(r"^\s*[A-Za-z_][\w-]*:\s")
 OPEN_FENCE = re.compile(r"^ {0,3}(?:(`{3,})[ \t]*([^`\s]*)[^`]*|(~{3,})[ \t]*(\S*).*)$")
 RAW_HTML = re.compile(r"<[A-Za-z/!?]")
-LOOKS_LIKE_RECORD = re.compile(r"(?m)^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*[`~]{3,}[ \t]*review-record")
+LOOKS_LIKE_RECORD = re.compile(r"[`~]{3,}[ \t]*review-record")
+HIDDEN = {"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"}
 SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -62,6 +65,9 @@ def read_source(text):
     text = re.sub(r"\r\n|\r", "\n", text or "")  # CommonMark treats a bare CR as a line ending
     if not LOOKS_LIKE_RECORD.search(text):
         return [], None
+    odd = sorted({f"U+{ord(c):04X}" for c in text if unicodedata.category(c) in HIDDEN and c not in "\n\t"})
+    if odd:
+        return [], "ignored because it contains invisible or control characters: " + ", ".join(odd[:5])
     if RAW_HTML.search(text):
         return [], "ignored because it contains raw HTML (any '<' followed by a letter, '/', '!' or '?')"
     lines, blocks, others, i = text.split("\n"), [], 0, 0
