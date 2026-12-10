@@ -162,13 +162,36 @@ class ExtractTests(unittest.TestCase):
             self.assertIn("raw HTML", message)
         self.assertTrue(evaluate(HEAD, [item(1, block()), item(2, "<!-- bot marker -->\nthanks")])[0])
 
-    def test_unclosed_fence_is_not_a_record(self):
-        self.assertEqual(extract_blocks("```review-record\nbuilder: x\n"), [])
+    def test_unclosed_record_fence_is_reported_not_dropped(self):
+        self.assertEqual(extract_blocks("```review-record\nbuilder: x\n"), [None])
+        unclosed = block(verdict="request-changes").rsplit("```", 1)[0]
+        ok, message = evaluate(HEAD, [item(1, block()), item(2, unclosed)])
+        self.assertFalse(ok)
+        self.assertIn("not closed", message)
+        self.assertTrue(evaluate(HEAD, [item(1, unclosed), item(2, block())])[0])
 
     def test_crlf_and_tilde_fences(self):
         text = block().replace("\n", "\r\n")
         self.assertEqual(len(extract_blocks(text)), 1)
         self.assertEqual(len(extract_blocks(block().replace("```", "~~~"))), 1)
+
+
+class TieTests(unittest.TestCase):
+    def test_same_timestamp_with_different_outcomes_fails_closed(self):
+        stamp = "2026-12-10T12:00:00Z"
+        review = ((stamp, 2, 5), "review 5", block())
+        comment = ((stamp, 1, 9), "comment 9", block(verdict="request-changes"))
+        ok, message = evaluate(HEAD, [review, comment])
+        self.assertFalse(ok)
+        self.assertIn("same timestamp", message)
+        agree = ((stamp, 1, 9), "comment 9", block())
+        self.assertTrue(evaluate(HEAD, [review, agree])[0])
+
+    def test_same_timestamp_unreadable_record_fails_closed(self):
+        stamp = "2026-12-10T12:00:00Z"
+        review = ((stamp, 2, 5), "review 5", block())
+        comment = ((stamp, 1, 9), "comment 9", "```review-record\nnonsense\n```")
+        self.assertFalse(evaluate(HEAD, [review, comment])[0])
 
 
 class CollectTests(unittest.TestCase):

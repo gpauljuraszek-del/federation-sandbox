@@ -48,6 +48,7 @@ class RecordError(ValueError):
 
 def extract_blocks(text):
     """Return the bodies of ```review-record fences that start at column 0.
+    An unclosed record fence yields None so that the caller can report it.
 
     The scan is line-based and does not emulate Markdown. Fences of any other kind
     (backtick or tilde, indented up to 3 spaces) are skipped as a whole, so an
@@ -71,8 +72,8 @@ def extract_blocks(text):
             i += 1
         closed = i < len(lines)
         i += 1
-        if info == "review-record" and closed and is_column_zero:
-            blocks.append("\n".join(body))
+        if info == "review-record" and is_column_zero:
+            blocks.append("\n".join(body) if closed else None)  # None: unclosed fence
     return blocks
 
 
@@ -116,38 +117,8 @@ def parse_record(block):
     return fields
 
 
-def evaluate(head_sha, items):
-    """Decide pass/fail. items is a list of (sort_key, source, text), any order.
-    sort_key is (timestamp, rank, id); the PR body has rank 0, comments 1, reviews 2.
-
-    Returns (ok, message). Malformed blocks are ignored when a valid record
-    exists, and reported when none does.
-    """
-    latest, problems, position = None, [], 0
-    for sort_key, source, text in sorted(items, key=lambda item: item[0]):
-        if "review-record" in (text or "") and RAW_HTML.search(text):
-            # Raw HTML can make rendered text differ from what is scanned; fail closed.
-            problems.append((position, f"{source}: ignored because it contains raw HTML (comment, pre, code, script, style, textarea)"))
-            position += 1
-            continue
-        for block in extract_blocks(text):
-            position += 1
-            try:
-                latest = (source, parse_record(block), position)
-            except RecordError as error:
-                problems.append((position, f"{source}: {error}"))
-    if latest is None:
-        if problems:
-            return False, "No valid review-record. " + "; ".join(m for _, m in problems)
-        return False, "No review-record block found in the PR body, comments or reviews."
-    source, record, found_at = latest
-    later = [m for at, m in problems if at > found_at]
-    if later:
-        # A newer record that cannot be read may have been meant to withdraw the approval.
-        return False, "A later review-record cannot be read, so the earlier approval is not trusted: " + "; ".join(later)
-    where = f"latest valid record ({source}, reviewer {record['reviewer']}, {record['reviewer_family']})"
-    if problems:
-        where += " [ignored earlier unreadable block(s): " + "; ".join(m for _, m in problems) + "]"
+def judge(record, head_sha, where):
+    """Apply the pass rules to one parsed record. Returns (ok, message)."""
     if record["verdict"] != "approve":
         return False, f"{where}: verdict is {record['verdict']}."
     if "other" in (record["builder_family"], record["reviewer_family"]):
@@ -157,6 +128,51 @@ def evaluate(head_sha, items):
     if record["reviewed_sha"] != head_sha.lower():
         return False, f"{where}: reviewed {record['reviewed_sha'][:12]} but the PR head is {head_sha[:12]}."
     return True, f"{where}: approved head {head_sha[:12]}; builder family {record['builder_family']}."
+
+
+def evaluate(head_sha, items):
+    """Decide pass/fail. items is a list of (sort_key, source, text), any order.
+    sort_key is (timestamp, rank, id); the PR body has rank 0, comments 1, reviews 2.
+
+    Returns (ok, message). The latest valid record decides. Fail closed when:
+    an unreadable record or raw HTML source comes after it, or another source with
+    the same timestamp would decide differently (order cannot be established).
+    Unreadable records before the latest valid one are ignored and reported.
+    """
+    records, problems, position = [], [], 0
+    for sort_key, source, text in sorted(items, key=lambda item: item[0]):
+        stamp = sort_key[0]
+        if "review-record" in (text or "") and RAW_HTML.search(text):
+            # Raw HTML can make rendered text differ from what is scanned.
+            position += 1
+            problems.append((stamp, position, source, "ignored because it contains raw HTML (comment, pre, code, script, style, textarea, xmp)"))
+            continue
+        for block in extract_blocks(text):
+            position += 1
+            try:
+                if block is None:
+                    raise RecordError("review-record fence is not closed")
+                records.append((stamp, position, source, parse_record(block)))
+            except RecordError as error:
+                problems.append((stamp, position, source, str(error)))
+    if not records:
+        if problems:
+            return False, "No valid review-record. " + "; ".join(f"{src}: {msg}" for _, _, src, msg in problems)
+        return False, "No review-record block found in the PR body, comments or reviews."
+    stamp, found_at, source, record = records[-1]
+    unreadable = [f"{src}: {msg}" for st, at, src, msg in problems if at > found_at or (st == stamp and src != source)]
+    if unreadable:
+        # A newer (or same-instant) record that cannot be read may have been meant to withdraw the approval.
+        return False, "A later review-record cannot be read, so the earlier approval is not trusted: " + "; ".join(unreadable)
+    where = f"latest valid record ({source}, reviewer {record['reviewer']}, {record['reviewer_family']})"
+    result = judge(record, head_sha, where)
+    for st, at, src, other in records[:-1]:
+        if st == stamp and src != source and judge(other, head_sha, "x")[0] != result[0]:
+            return False, f"{where}: {src} has the same timestamp and would decide differently, so the order cannot be established; post a new record."
+    if problems:
+        ok, message = result
+        return ok, message + " [ignored earlier unreadable: " + "; ".join(f"{src}: {msg}" for _, _, src, msg in problems) + "]"
+    return result
 
 
 def api_get(url, token):
