@@ -241,6 +241,14 @@ class ReadSourceTests(unittest.TestCase):
         self.assertFalse(evaluate(HEAD, [item(1, nested)])[0])
         self.unreadable_after_approval(nested)
 
+    def test_empty_commands_followed_by_second_verdict_is_a_duplicate(self):
+        text = block().replace("commands: python3 -m unittest discover -s tests; python3 tools/check_task.py 4",
+                               "commands:  verdict: request-changes")
+        self.assertIn("commands:  verdict: request-changes", text)
+        ok, message = evaluate(HEAD, [item(1, text)])
+        self.assertFalse(ok)
+        self.assertIn("duplicate key", message)
+
     def test_crlf_and_tilde_fences(self):
         self.assertEqual(len(read_source(block().replace("\n", "\r\n"))[0]), 1)
         self.assertEqual(len(read_source(block().replace("```", "~~~"))[0]), 1)
