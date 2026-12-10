@@ -183,6 +183,14 @@ class ReadSourceTests(unittest.TestCase):
         self.assertIn("exactly one fence", self.unreadable_after_approval(unclosed))
         self.assertTrue(evaluate(HEAD, [item(1, unclosed), item(2, block())])[0])
 
+    def test_bare_carriage_returns_are_line_endings(self):
+        withdrawal = block(verdict="request-changes")
+        self.unreadable_after_approval("Withdrawing my approval.\r\r" + withdrawal)
+        approval = block().split("Review done.\n\n")[1]
+        wrapped = "Example only\r````text\n" + approval + "End example\r````\n"
+        self.assertFalse(evaluate(HEAD, [item(1, wrapped)])[0])
+        self.assertEqual(len(read_source(block().replace("\n", "\r"))[0]), 1)
+
     def test_crlf_and_tilde_fences(self):
         self.assertEqual(len(read_source(block().replace("\n", "\r\n"))[0]), 1)
         self.assertEqual(len(read_source(block().replace("```", "~~~"))[0]), 1)

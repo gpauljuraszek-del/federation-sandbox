@@ -59,7 +59,7 @@ def read_source(text):
     is hidden or swallowed by other markup cannot be skipped silently. The scan
     does not emulate Markdown beyond that.
     """
-    text = (text or "").replace("\r\n", "\n")
+    text = re.sub(r"\r\n|\r", "\n", text or "")  # CommonMark treats a bare CR as a line ending
     if not LOOKS_LIKE_RECORD.search(text):
         return [], None
     if RAW_HTML.search(text):
