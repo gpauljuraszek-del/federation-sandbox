@@ -90,7 +90,7 @@ def read_source(text):
             blocks.append("\n".join(body))
         else:
             others += 1
-    if others or len(blocks) != 1:
+    if others or len(blocks) != 1 or len(LOOKS_LIKE_RECORD.findall(text)) != 1:
         return [], "must contain exactly one fence, a closed column-0 review-record fence, and no quoted, indented, unclosed or other fences"
     return blocks, None
 

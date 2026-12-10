@@ -200,6 +200,15 @@ class ReadSourceTests(unittest.TestCase):
             wrapped = char + "````text\nExample only\n" + approval
             self.assertFalse(evaluate(HEAD, [item(1, wrapped)])[0], repr(char))
 
+    def test_extra_quoted_or_indented_copy_beside_a_valid_record_fails_closed(self):
+        approval = block().split("Review done.\n\n")[1]
+        extra = block(verdict="request-changes").split("Review done.\n\n")[1]
+        for prefix in ("> ", "\t", "  ", "- "):
+            copy = "".join(prefix + line + "\n" for line in extra.split("\n") if line)
+            text = approval + "\n" + copy
+            self.assertFalse(evaluate(HEAD, [item(1, text)])[0], repr(prefix))
+            self.assertIn("exactly one fence", evaluate(HEAD, [item(1, text)])[1])
+
     def test_crlf_and_tilde_fences(self):
         self.assertEqual(len(read_source(block().replace("\n", "\r\n"))[0]), 1)
         self.assertEqual(len(read_source(block().replace("```", "~~~"))[0]), 1)
