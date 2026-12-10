@@ -17,6 +17,10 @@ approve. All seats share one GitHub account, so a passing check means a record
 *claiming* a family-different review of the exact head exists, not who wrote it,
 which model ran, or that the commands were run.
 
+A source (body, comment or review) that mentions review-record and also contains an
+HTML comment opener is ignored, because hidden markup could make the rendered text differ
+from what is scanned. Fences must start at column 0.
+
 Exit status: 0 pass, 1 fail, 2 error (missing input or API failure).
 """
 import argparse
@@ -41,51 +45,20 @@ class RecordError(ValueError):
     """A review-record block that cannot be used."""
 
 
-TOKEN = re.compile(r"(`+)|<!--")
-
-
-def visible(line, hidden):
-    """Remove <!-- ... --> text from one line. Returns (visible_text, still_hidden).
-
-    A <!-- inside an inline code span (`...`) on the same line is literal text, as in rendered Markdown.
-    """
-    out, pos = [], 0
-    while pos < len(line):
-        if hidden:
-            end = line.find("-->", pos)
-            if end < 0:
-                return "".join(out), True
-            hidden, pos = False, end + 3
-            continue
-        match = TOKEN.search(line, pos)
-        if not match:
-            out.append(line[pos:])
-            break
-        out.append(line[pos:match.start()])
-        if match.group(1):
-            run = match.group(1)
-            close = re.search(r"(?<!`)" + re.escape(run) + r"(?!`)", line[match.end():])
-            stop = match.end() + close.end() if close else match.end()
-            out.append(line[match.start():stop])
-            pos = stop
-        else:
-            hidden, pos = True, match.end()
-    return "".join(out), hidden
-
-
 def extract_blocks(text):
-    """Return the bodies of top-level ```review-record fences.
+    """Return the bodies of ```review-record fences that start at column 0.
 
-    Fences of any other kind are skipped as a whole, so an example nested inside
-    a longer fence or quoted with '>' is not mistaken for a real record. Text
-    inside HTML comments is invisible to readers and is ignored. The fence label
-    is case-sensitive.
+    The scan is line-based and does not emulate Markdown. Fences of any other kind
+    (backtick or tilde, indented up to 3 spaces) are skipped as a whole, so an
+    example nested inside a longer fence is not a record. Quoted ('>'), list-nested
+    or otherwise indented records do not count. The fence label is case-sensitive.
+    Callers must reject text that contains an HTML comment opener (see evaluate).
     """
-    lines, blocks, i, hidden = (text or "").replace("\r\n", "\n").split("\n"), [], 0, False
+    lines, blocks, i = (text or "").replace("\r\n", "\n").split("\n"), [], 0
     while i < len(lines):
-        shown, hidden = visible(lines[i], hidden)
+        match = OPEN_FENCE.match(lines[i])
+        is_column_zero = not lines[i].startswith(" ")
         i += 1
-        match = OPEN_FENCE.match(shown)
         if not match:
             continue
         fence = match.group(1) or match.group(3)
@@ -97,7 +70,7 @@ def extract_blocks(text):
             i += 1
         closed = i < len(lines)
         i += 1
-        if info == "review-record" and closed:
+        if info == "review-record" and closed and is_column_zero:
             blocks.append("\n".join(body))
     return blocks
 
@@ -155,6 +128,10 @@ def evaluate(head_sha, items):
     """
     latest, problems = None, []
     for sort_key, source, text in sorted(items, key=lambda item: item[0]):
+        if "review-record" in (text or "") and "<!--" in text:
+            # Hidden markup can make rendered text differ from what is scanned; fail closed.
+            problems.append(f"{source}: ignored because it contains an HTML comment opener")
+            continue
         for block in extract_blocks(text):
             try:
                 latest = (source, parse_record(block))

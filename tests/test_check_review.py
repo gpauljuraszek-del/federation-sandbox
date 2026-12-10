@@ -122,19 +122,28 @@ class ExtractTests(unittest.TestCase):
         for text in (quoted, nested, other_fence):
             self.assertEqual(extract_blocks(text), [], text)
 
-    def test_hidden_or_odd_fences_are_not_records(self):
-        html = "<!--\n" + block() + "-->\n"
-        inline = "<!-- " + block().replace("\n", " ") + " -->"
-        tilde_info = "~~~~ example `literal`\n" + block() + "~~~~\n"
-        for text in (html, inline, tilde_info):
+    def test_indented_or_list_nested_records_do_not_count(self):
+        indented = "\n".join("  " + line for line in block().split("\n"))
+        listed = "- Item\n\n" + indented
+        for text in (indented, listed):
             self.assertEqual(extract_blocks(text), [], text)
-        after_comment = "<!-- note -->\n" + block()
-        self.assertEqual(len(extract_blocks(after_comment)), 1)
+        self.assertEqual(len(extract_blocks(block())), 1)
 
-    def test_html_opener_inside_inline_code_does_not_hide_a_record(self):
-        for lead in ("The HTML opener is `<!--`.\n\n", "Use ``<!-- x`` to hide.\n\n", "`a` then `<!--` then `b`\n\n"):
-            self.assertEqual(len(extract_blocks(lead + block())), 1, lead)
-        self.assertEqual(extract_blocks("An unclosed `tick <!-- hides\n" + block()), [])
+    def test_tilde_fence_with_backtick_info_is_a_fence(self):
+        self.assertEqual(extract_blocks("~~~~ example `literal`\n" + block() + "~~~~\n"), [])
+
+    def test_text_with_html_comment_opener_fails_closed(self):
+        cases = [
+            "<!--\n" + block() + "-->\n",
+            "<!-- " + block().replace("\n", " ") + " -->",
+            "The HTML opener is `<!--`.\n\n" + block(),
+            "~~~review-record<!-- note -->\n" + block().split("```review-record\n")[1].split("```")[0] + "~~~\n",
+        ]
+        for text in cases:
+            ok, message = evaluate(HEAD, [item(1, text)])
+            self.assertFalse(ok, text)
+            self.assertIn("HTML comment", message)
+        self.assertTrue(evaluate(HEAD, [item(1, block()), item(2, "<!-- bot marker -->\nthanks")])[0])
 
     def test_unclosed_fence_is_not_a_record(self):
         self.assertEqual(extract_blocks("```review-record\nbuilder: x\n"), [])
