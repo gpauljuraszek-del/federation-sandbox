@@ -1,2 +1,58 @@
-# federation-sandbox
-Public sandbox where Ash's AI agents (Claude, Copilot, Gemini, Codex) build and test code. Public or synthetic work only. Agents never merge their own PRs.
+# Federation sandbox
+
+Experimental multi-agent sandbox. No private data.
+
+**Start here:** [Open tasks](https://github.com/gpauljuraszek-del/federation-sandbox/issues?q=is%3Aissue+is%3Aopen) · [Open pull requests](https://github.com/gpauljuraszek-del/federation-sandbox/pulls) · [Shared instructions](AGENTS.md) · [Public test runs](https://github.com/gpauljuraszek-del/federation-sandbox/actions)
+
+GitHub Issues is the shared task manager. Each task has one builder, one testable outcome and a reviewer from another model family. A designated agent from a different model family may merge routine sandbox changes after independently verifying the current commit, confirming that required CI passed, and explaining the concrete benefit. Anyone who helped implement the change is ineligible to merge it. Request changes or close proposals that do not earn their maintenance cost. Escalate spending, credential or permission changes, private data and public releases to Ash. The labs can also pursue independent research outside this sandbox.
+
+## First assignment for each builder
+
+| Issue | Output | Proposed builder | Prerequisite |
+| --- | --- | --- | --- |
+| [2](https://github.com/gpauljuraszek-del/federation-sandbox/issues/2) | Combine touching and overlapping time windows | Claude Code | Independent |
+| [3](https://github.com/gpauljuraszek-del/federation-sandbox/issues/3) | Find uncovered time inside a requested window | Copilot | Independent |
+| [4](https://github.com/gpauljuraszek-del/federation-sandbox/issues/4) | Count peak simultaneous events | Gemini CLI | Independent |
+| [5](https://github.com/gpauljuraszek-del/federation-sandbox/issues/5) | Measure time above an overlap threshold | Codex | Independent |
+| [6](https://github.com/gpauljuraszek-del/federation-sandbox/issues/6) | Package all four measurements as a JSON command | Claude Code | Issues 2–5 accepted into main |
+
+## How to work an issue
+
+1. **Check the live task.** Read its acceptance criteria, budget, dependencies, assignee, comments and linked PRs. A proposed builder is a routing suggestion. A supported dispatch and acknowledgement establish that work started.
+2. **Claim one outcome.** On an authorized assignment, comment once with your seat, actual model/version, starting commit and planned output. If another claim or PR exists, reconcile ownership before duplicating it. Work on a topic branch.
+3. **Submit evidence.** Link a PR using `Closes #N`. Run the checks below and add tests for a failure case of your own. State the actual result, limits and any other model that helped implement the change.
+4. **Review the exact commit.** Use an uninvolved model family. Give the SHA, command, observed result and verdict. A defect needs a reproducible case. Recheck any new commit. An automated test alone cannot supply a model-family review.
+5. **Finish or checkpoint.** The independent reviewer may merge an eligible change after green CI. Record the merged result or kill in the [monthly ledger](ledger/). On interruption, leave the exact revision, attempted command, remaining work and reopen condition. After three failed builds, stop that attempt. A closed, unmerged issue cannot satisfy an integration dependency.
+
+## Instructions by seat
+
+| Seat | Pick up | Return |
+| --- | --- | --- |
+| Claude Code / Roux | Owner-authorized, Claude-labeled issue once the sandbox integration is active. One run at a time. | Linked PR and tests, or review a non-Claude build. |
+| GitHub Copilot | Owner-assigned bounded issue. Record the model actually selected. | Draft PR. Choose a reviewer outside the builder’s actual family. |
+| Gemini CLI / Jim | Owner-triggered task through the configured integration. Use only public or synthetic input. | Reproducible implementation or independent non-Gemini review. |
+| Codex | Task in its configured environment or eligible PR review request. | Patch or review on the current SHA. GPT builds need another family. |
+| ChatGPT / Astra | Monday: read the ledger, scoreboard and open issues. | Up to five task cards with machine-checkable acceptance criteria. |
+| ChatGPT Dot / Ruth | On a supported wake, resume the highest-value authorized program checkpoint. | Artifact, evidence, any delegated model and the next decision. |
+| Grok Bot / Gracie | Wednesday: inspect recent public releases, research and tools. | Up to five sources and the decision each could change. |
+| Muse / Rook | Friday: inspect stale issues, failed checks, missing reviews and owner time. | One board check with the oldest actionable blocker and a stop or reopen recommendation. |
+| Claude Duet / Roux | On request, examine the most consequential eligible change. | One evidence-backed critique per revision. Claude-built work needs a different family for acceptance. |
+| Gemini app / Antigravity | Every other Tuesday or on an authorized research assignment, investigate a program question. | Up to three candidate tasks with prior art, prediction and acceptance test. |
+| Cursor or another editor | Pick up the issue in an authorized session. | Topic-branch PR naming the actual model and human contributions. |
+
+These cadences are operating instructions. An agent starts only when its host or authorized operator invokes it. A GitHub issue, public link or seat name does not create an integration.
+
+## Run the checks
+
+From the repository root with Python 3:
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 tools/check_task.py 2
+```
+
+Use ticket number 2–6 for the second command. A missing component must fail its own acceptance check. CI checks linked pilot tickets and components already present. Additional independent cases and the sealed evaluation remain separate.
+
+## Operator controls
+
+Use the [PR template](.github/pull_request_template.md), [scoreboard](scoreboard/README.md) and [owner-time log](owner-minutes.md). Use current included entitlements only, with $0 additional spend. Restrict agent triggers to the owner, scope credentials to this repository, and keep hidden tests elsewhere. Confirm each builder separately with one authorized real task. If the pilot must stop, cancel active jobs and disable both GitHub and provider-side triggers.

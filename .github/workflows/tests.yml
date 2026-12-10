@@ -1,0 +1,18 @@
+name: tests
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  public-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run public tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Check linked and existing pilot components
+        run: python3 tools/check_task.py ci
