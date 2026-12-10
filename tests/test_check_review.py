@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 from tools import check_review
-from tools.check_review import RecordError, evaluate, extract_blocks, parse_record
+from tools.check_review import RecordError, evaluate, parse_record, read_source
 
 HEAD = "a" * 40
 OLD = "b" * 40
@@ -129,51 +129,63 @@ class ParseTests(unittest.TestCase):
                 parse_record(text)
 
 
-class ExtractTests(unittest.TestCase):
-    def test_quoted_or_nested_examples_are_not_records(self):
-        quoted = "> ```review-record\n> builder: x\n> ```\n"
-        nested = "````md\n" + block() + "````\n"
-        other_fence = "```text\n```review-record\n```\n"
-        for text in (quoted, nested, other_fence):
-            self.assertEqual(extract_blocks(text), [], text)
+class ReadSourceTests(unittest.TestCase):
+    def unreadable_after_approval(self, text):
+        """A genuine approval followed by this later source must not pass."""
+        ok, message = evaluate(HEAD, [item(1, block()), item(2, text)])
+        self.assertFalse(ok, text)
+        return message
 
-    def test_indented_or_list_nested_records_do_not_count(self):
+    def test_plain_record_is_read_and_prose_is_ignored(self):
+        self.assertEqual(len(read_source(block())[0]), 1)
+        self.assertEqual(read_source("Please see the review-record docs."), ([], None))
+        self.assertEqual(read_source(None), ([], None))
+        self.assertTrue(evaluate(HEAD, [item(1, block()), item(2, "Thanks, see the review-record docs.")])[0])
+
+    def test_quoted_indented_nested_and_listed_records_fail_closed(self):
         indented = "\n".join("  " + line for line in block().split("\n"))
-        listed = "- Item\n\n" + indented
-        for text in (indented, listed):
-            self.assertEqual(extract_blocks(text), [], text)
-        self.assertEqual(len(extract_blocks(block())), 1)
+        cases = [
+            "> ```review-record\n> builder: x\n> ```\n",
+            "````md\n" + block() + "````\n",
+            "```text\n```review-record\n```\n",
+            indented,
+            "- Item\n\n" + indented,
+            "~~~~ example `literal`\n" + block() + "~~~~\n",
+        ]
+        for text in cases:
+            self.unreadable_after_approval(text)
+            self.assertFalse(evaluate(HEAD, [item(1, text)])[0], text)
 
-    def test_tilde_fence_with_backtick_info_is_a_fence(self):
-        self.assertEqual(extract_blocks("~~~~ example `literal`\n" + block() + "~~~~\n"), [])
+    def test_unclosed_other_fence_cannot_swallow_a_withdrawal(self):
+        withdrawal = block(verdict="request-changes")
+        self.unreadable_after_approval("- Example\n\n  ```text\n  sample\n\n" + withdrawal)
+        self.unreadable_after_approval("```text\nsample\n" + withdrawal)
 
-    def test_text_with_raw_html_fails_closed(self):
+    def test_raw_html_fails_closed(self):
         cases = [
             "<!--\n" + block() + "-->\n",
-            "<!-- " + block().replace("\n", " ") + " -->",
             "The HTML opener is `<!--`.\n\n" + block(),
             "<pre>\n" + block() + "</pre>\n",
+            "<div>Example only\n" + block() + "</div>",
             "<details><code>\n" + block() + "</code></details>",
             "~~~review-record<!-- note -->\n" + block().split("```review-record\n")[1].split("```")[0] + "~~~\n",
         ]
         for text in cases:
-            ok, message = evaluate(HEAD, [item(1, text)])
-            self.assertFalse(ok, text)
-            self.assertIn("raw HTML", message)
+            self.assertIn("raw HTML", self.unreadable_after_approval(text))
+            self.assertFalse(evaluate(HEAD, [item(1, text)])[0], text)
         self.assertTrue(evaluate(HEAD, [item(1, block()), item(2, "<!-- bot marker -->\nthanks")])[0])
 
+    def test_two_records_in_one_source_fail_closed(self):
+        self.unreadable_after_approval(block() + "\n" + block(verdict="request-changes"))
+
     def test_unclosed_record_fence_is_reported_not_dropped(self):
-        self.assertEqual(extract_blocks("```review-record\nbuilder: x\n"), [None])
         unclosed = block(verdict="request-changes").rsplit("```", 1)[0]
-        ok, message = evaluate(HEAD, [item(1, block()), item(2, unclosed)])
-        self.assertFalse(ok)
-        self.assertIn("not closed", message)
+        self.assertIn("exactly one fence", self.unreadable_after_approval(unclosed))
         self.assertTrue(evaluate(HEAD, [item(1, unclosed), item(2, block())])[0])
 
     def test_crlf_and_tilde_fences(self):
-        text = block().replace("\n", "\r\n")
-        self.assertEqual(len(extract_blocks(text)), 1)
-        self.assertEqual(len(extract_blocks(block().replace("```", "~~~"))), 1)
+        self.assertEqual(len(read_source(block().replace("\n", "\r\n"))[0]), 1)
+        self.assertEqual(len(read_source(block().replace("```", "~~~"))[0]), 1)
 
 
 class TieTests(unittest.TestCase):

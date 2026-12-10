@@ -17,9 +17,11 @@ approve. All seats share one GitHub account, so a passing check means a record
 *claiming* a family-different review of the exact head exists, not who wrote it,
 which model ran, or that the commands were run.
 
-A source (body, comment or review) that mentions review-record and also contains raw
-HTML such as <!-- or <pre> is ignored, because the rendered text could differ from what
-is scanned. An unreadable record posted after the latest valid one makes the check fail. Fences must start at column 0.
+A source (body, comment or review) that has a line opening a review-record fence must be
+plain: that closed column-0 fence is the only fence in it, with no raw HTML (a '<' followed
+by a letter, '/', '!' or '?'), and no quoted, indented or second copy. Otherwise the source
+is unreadable, and an unreadable source after the latest valid record makes the check fail,
+so markup cannot hide or swallow a withdrawal. The scan does not emulate Markdown.
 
 Exit status: 0 pass, 1 fail, 2 error (missing input or API failure).
 """
@@ -38,7 +40,8 @@ REQUIRED = KEYS
 KEY_AT = re.compile(r"(?:^|\s{2,})(" + "|".join(KEYS) + r"):[ \t]*")
 UNKNOWN_KEY = re.compile(r"^\s*[A-Za-z_][\w-]*:\s")
 OPEN_FENCE = re.compile(r"^ {0,3}(?:(`{3,})[ \t]*([^`\s]*)[^`]*|(~{3,})[ \t]*(\S*).*)$")
-RAW_HTML = re.compile(r"<(?:!--|pre\b|code\b|script\b|style\b|textarea\b|xmp\b)", re.I)
+RAW_HTML = re.compile(r"<[A-Za-z/!?]")
+LOOKS_LIKE_RECORD = re.compile(r"(?m)^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*[`~]{3,}[ \t]*review-record")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -46,17 +49,22 @@ class RecordError(ValueError):
     """A review-record block that cannot be used."""
 
 
-def extract_blocks(text):
-    """Return the bodies of ```review-record fences that start at column 0.
-    An unclosed record fence yields None so that the caller can report it.
+def read_source(text):
+    """Strictly read one source (PR body, comment or review).
 
-    The scan is line-based and does not emulate Markdown. Fences of any other kind
-    (backtick or tilde, indented up to 3 spaces) are skipped as a whole, so an
-    example nested inside a longer fence is not a record. Quoted ('>'), list-nested
-    or otherwise indented records do not count. The fence label is case-sensitive.
-    Callers must reject text that contains an HTML comment opener (see evaluate).
+    Returns (blocks, problem). Text that does not look like it carries a record (no
+    line that opens a review-record fence, even indented or quoted) yields ([], None).
+    Otherwise it must be plain: no raw HTML, and exactly one fence, a column-0
+    closed ```review-record fence. Anything else is a problem, so a withdrawal that
+    is hidden or swallowed by other markup cannot be skipped silently. The scan
+    does not emulate Markdown beyond that.
     """
-    lines, blocks, i = (text or "").replace("\r\n", "\n").split("\n"), [], 0
+    text = (text or "").replace("\r\n", "\n")
+    if not LOOKS_LIKE_RECORD.search(text):
+        return [], None
+    if RAW_HTML.search(text):
+        return [], "ignored because it contains raw HTML (any '<' followed by a letter, '/', '!' or '?')"
+    lines, blocks, others, i = text.split("\n"), [], 0, 0
     while i < len(lines):
         match = OPEN_FENCE.match(lines[i])
         is_column_zero = not lines[i].startswith(" ")
@@ -72,9 +80,13 @@ def extract_blocks(text):
             i += 1
         closed = i < len(lines)
         i += 1
-        if info == "review-record" and is_column_zero:
-            blocks.append("\n".join(body) if closed else None)  # None: unclosed fence
-    return blocks
+        if info == "review-record" and is_column_zero and closed:
+            blocks.append("\n".join(body))
+        else:
+            others += 1
+    if others or len(blocks) != 1:
+        return [], "must contain exactly one fence, a closed column-0 review-record fence, and no quoted, indented, unclosed or other fences"
+    return blocks, None
 
 
 def parse_record(block):
@@ -142,16 +154,13 @@ def evaluate(head_sha, items):
     records, problems, position = [], [], 0
     for sort_key, source, text in sorted(items, key=lambda item: item[0]):
         stamp = sort_key[0]
-        if "review-record" in (text or "") and RAW_HTML.search(text):
-            # Raw HTML can make rendered text differ from what is scanned.
-            position += 1
-            problems.append((stamp, position, source, "ignored because it contains raw HTML (comment, pre, code, script, style, textarea, xmp)"))
+        blocks, problem = read_source(text)
+        position += 1
+        if problem:
+            problems.append((stamp, position, source, problem))
             continue
-        for block in extract_blocks(text):
-            position += 1
+        for block in blocks:
             try:
-                if block is None:
-                    raise RecordError("review-record fence is not closed")
                 records.append((stamp, position, source, parse_record(block)))
             except RecordError as error:
                 problems.append((stamp, position, source, str(error)))
