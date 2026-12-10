@@ -1,5 +1,7 @@
 # Public sandbox pilot
 
+Start with [the repository README](README.md) for live task links, instructions for every seat and public acceptance commands.
+
 ## Scope and authority
 
 - Work only with public or synthetic material that may be published. Keep private research, evaluation keys, customer data, credentials and personal information out of issues, logs, commits and comments.

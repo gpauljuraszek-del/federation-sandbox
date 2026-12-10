@@ -1,5 +1,7 @@
 name: tests
-on: pull_request
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
 permissions:
   contents: read
 jobs:
@@ -12,3 +14,5 @@ jobs:
           persist-credentials: false
       - name: Run public tests
         run: python3 -m unittest discover -s tests -v
+      - name: Check linked and existing pilot components
+        run: python3 tools/check_task.py ci
