@@ -20,7 +20,7 @@ CASES = {
 
 
 def selected(body, root):
-    linked = {int(n) for n in re.findall(r"(?im)^\s*(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b", body or "")}
+    linked = {int(n) for n in re.findall(r"(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b", body or "")}
     return [n for n, name in NAMES.items() if n in linked or (root / (name + ".py")).is_file()]
 
 

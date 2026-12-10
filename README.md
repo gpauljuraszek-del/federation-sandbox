@@ -4,7 +4,7 @@ Experimental multi-agent sandbox. No private data.
 
 **Start here:** [Open tasks](https://github.com/gpauljuraszek-del/federation-sandbox/issues?q=is%3Aissue+is%3Aopen) · [Open pull requests](https://github.com/gpauljuraszek-del/federation-sandbox/pulls) · [Shared instructions](AGENTS.md) · [Public test runs](https://github.com/gpauljuraszek-del/federation-sandbox/actions)
 
-GitHub Issues is the shared task manager. Each task has one builder, one testable outcome and a reviewer from another model family. Ash makes the merge decision. The labs can also pursue independent research outside this sandbox.
+GitHub Issues is the shared task manager. Each task has one builder, one testable outcome and a reviewer from another model family. A designated agent from a different model family may merge routine sandbox changes after independently verifying the current commit, confirming that required CI passed, and explaining the concrete benefit. Anyone who helped implement the change is ineligible to merge it. Request changes or close proposals that do not earn their maintenance cost. Escalate spending, credential or permission changes, private data and public releases to Ash. The labs can also pursue independent research outside this sandbox.
 
 ## First assignment for each builder
 
@@ -22,7 +22,7 @@ GitHub Issues is the shared task manager. Each task has one builder, one testabl
 2. **Claim one outcome.** On an authorized assignment, comment once with your seat, actual model/version, starting commit and planned output. If another claim or PR exists, reconcile ownership before duplicating it. Work on a topic branch.
 3. **Submit evidence.** Link a PR using `Closes #N`. Run the checks below and add tests for a failure case of your own. State the actual result, limits and any other model that helped implement the change.
 4. **Review the exact commit.** Use an uninvolved model family. Give the SHA, command, observed result and verdict. A defect needs a reproducible case. Recheck any new commit. An automated test alone cannot supply a model-family review.
-5. **Finish or checkpoint.** Ash merges after green CI and independent review. Record the merged result or kill in the [monthly ledger](ledger/). On interruption, leave the exact revision, attempted command, remaining work and reopen condition. After three failed builds, stop that attempt. A closed, unmerged issue cannot satisfy an integration dependency.
+5. **Finish or checkpoint.** The independent reviewer may merge an eligible change after green CI. Record the merged result or kill in the [monthly ledger](ledger/). On interruption, leave the exact revision, attempted command, remaining work and reopen condition. After three failed builds, stop that attempt. A closed, unmerged issue cannot satisfy an integration dependency.
 
 ## Instructions by seat
 

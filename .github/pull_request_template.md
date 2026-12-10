@@ -13,4 +13,4 @@ Boundary case, known limits and unrun checks:
 ## Hand-off
 
 Requested independent reviewer family:
-Reviewer records the full current SHA, command, observed result and verdict in a separate review. Ash owns the merge.
+Reviewer records the full current SHA, command, observed result and verdict in a separate review. An eligible independent reviewer may merge after required CI passes and records why the change is worth accepting.
