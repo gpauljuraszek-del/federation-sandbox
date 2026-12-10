@@ -1,0 +1,170 @@
+import io
+import json
+import os
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+from tools import check_review
+from tools.check_review import RecordError, evaluate, extract_blocks, parse_record
+
+HEAD = "a" * 40
+OLD = "b" * 40
+
+
+def block(builder_family="gemini", reviewer_family="claude", sha=HEAD, verdict="approve", extra=""):
+    return (
+        "Review done.\n\n```review-record\n"
+        f"builder: Jim  builder_family: {builder_family}\n"
+        f"reviewer: Roux  reviewer_family: {reviewer_family}\n"
+        f"reviewed_sha: {sha}\n"
+        f"verdict: {verdict}\n"
+        "commands: python3 -m unittest discover -s tests; python3 tools/check_task.py 4\n"
+        f"{extra}```\n"
+    )
+
+
+def item(n, text, source=None):
+    return (("1", f"2026-12-10T12:{n:02d}:00Z", n), source or f"comment {n}", text)
+
+
+class EvaluateTests(unittest.TestCase):
+    def test_pass(self):
+        ok, message = evaluate(HEAD, [item(1, block())])
+        self.assertTrue(ok, message)
+
+    def test_same_family_fails(self):
+        ok, message = evaluate(HEAD, [item(1, block("claude", "claude"))])
+        self.assertFalse(ok)
+        self.assertIn("equals builder family", message)
+
+    def test_stale_sha_fails(self):
+        ok, message = evaluate(HEAD, [item(1, block(sha=OLD))])
+        self.assertFalse(ok)
+        self.assertIn("PR head", message)
+
+    def test_missing_block_fails(self):
+        ok, message = evaluate(HEAD, [item(1, "Looks good to me, approve."), (("0", "", 0), "PR body", None)])
+        self.assertFalse(ok)
+        self.assertIn("No review-record", message)
+
+    def test_request_changes_fails(self):
+        ok, message = evaluate(HEAD, [item(1, block(verdict="request-changes"))])
+        self.assertFalse(ok)
+        self.assertIn("request-changes", message)
+
+    def test_malformed_block_fails(self):
+        ok, message = evaluate(HEAD, [item(1, "```review-record\nbuilder: Jim\nverdict: approve\n```")])
+        self.assertFalse(ok)
+        self.assertIn("missing or empty", message)
+
+    def test_latest_valid_record_wins_in_either_direction(self):
+        self.assertTrue(evaluate(HEAD, [item(1, block(sha=OLD)), item(2, block())])[0])
+        self.assertFalse(evaluate(HEAD, [item(1, block()), item(2, block(verdict="request-changes"))])[0])
+        self.assertFalse(evaluate(HEAD, [item(1, block()), item(2, block(sha=OLD))])[0])
+
+    def test_input_order_does_not_matter(self):
+        self.assertTrue(evaluate(HEAD, [item(2, block()), item(1, block(sha=OLD))])[0])
+
+    def test_malformed_later_block_is_ignored_when_a_valid_one_exists(self):
+        self.assertTrue(evaluate(HEAD, [item(1, block()), item(2, "```review-record\nnonsense\n```")])[0])
+
+    def test_unknown_family_other_cannot_pass(self):
+        self.assertFalse(evaluate(HEAD, [item(1, block("other", "claude"))])[0])
+        self.assertFalse(evaluate(HEAD, [item(1, block("other", "other"))])[0])
+
+    def test_uppercase_values_are_accepted(self):
+        text = block("Gemini", "CLAUDE", sha=HEAD.upper()).replace("approve", "APPROVE")
+        self.assertTrue(evaluate(HEAD, [item(1, text)])[0])
+
+    def test_record_in_pr_body_counts(self):
+        self.assertTrue(evaluate(HEAD, [(("0", "", 0), "PR body", block())])[0])
+
+
+class ParseTests(unittest.TestCase):
+    def test_one_key_per_line_and_commands_continuation(self):
+        text = (
+            "builder: Jim\nbuilder_family: gemini\nreviewer: Codex\nreviewer_family: gpt\n"
+            f"reviewed_sha: {HEAD}\nverdict: approve\ncommands: python3 -m unittest\n  python3 tools/check_task.py 4\n"
+        )
+        record = parse_record(text)
+        self.assertEqual(record["reviewer_family"], "gpt")
+        self.assertEqual(record["commands"], "python3 -m unittest python3 tools/check_task.py 4")
+
+    def test_seat_names_may_contain_spaces(self):
+        text = block().split("```review-record\n")[1].split("```")[0].replace("Roux", "Claude Duet / Roux")
+        record = parse_record(text)
+        self.assertEqual(record["reviewer"], "Claude Duet / Roux")
+        self.assertEqual(record["reviewer_family"], "claude")
+
+    def test_rejections(self):
+        base = block().split("```review-record\n")[1].split("```")[0]
+        for label, text in [
+            ("bad family", base.replace("claude", "llama")),
+            ("bad verdict", base.replace("approve", "lgtm")),
+            ("short sha", base.replace(HEAD, "abc123")),
+            ("duplicate key", base + "verdict: approve\n"),
+            ("unknown line", base + "notes: ok\n"),
+            ("empty commands", base.replace("commands: ", "commands:")
+                .replace("python3 -m unittest discover -s tests; python3 tools/check_task.py 4", "")),
+        ]:
+            with self.subTest(label), self.assertRaises(RecordError):
+                parse_record(text)
+
+
+class ExtractTests(unittest.TestCase):
+    def test_quoted_or_nested_examples_are_not_records(self):
+        quoted = "> ```review-record\n> builder: x\n> ```\n"
+        nested = "````md\n" + block() + "````\n"
+        other_fence = "```text\n```review-record\n```\n"
+        for text in (quoted, nested, other_fence):
+            self.assertEqual(extract_blocks(text), [], text)
+
+    def test_unclosed_fence_is_not_a_record(self):
+        self.assertEqual(extract_blocks("```review-record\nbuilder: x\n"), [])
+
+    def test_crlf_and_tilde_fences(self):
+        text = block().replace("\n", "\r\n")
+        self.assertEqual(len(extract_blocks(text)), 1)
+        self.assertEqual(len(extract_blocks(block().replace("```", "~~~"))), 1)
+
+
+class EventTests(unittest.TestCase):
+    def test_pr_number(self):
+        self.assertEqual(check_review.pr_number("pull_request", {"pull_request": {"number": 7}}), 7)
+        self.assertEqual(check_review.pr_number("pull_request_review", {"pull_request": {"number": 8}}), 8)
+        self.assertEqual(check_review.pr_number("issue_comment", {"issue": {"number": 9, "pull_request": {}}}), 9)
+        self.assertIsNone(check_review.pr_number("issue_comment", {"issue": {"number": 9}}))
+        self.assertEqual(check_review.pr_number("push", {}, "12"), 12)
+
+    def run_main(self, event_name, event, tmp_path, items=None):
+        path = os.path.join(tmp_path, "event.json")
+        with open(path, "w") as handle:
+            json.dump(event, handle)
+        env = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r", "GITHUB_EVENT_NAME": event_name, "GITHUB_EVENT_PATH": path}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch.object(
+            check_review, "collect", return_value=(HEAD, items or [])
+        ), redirect_stdout(out):
+            return check_review.main([]), out.getvalue()
+
+    def test_exit_codes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            pr = {"pull_request": {"number": 1}}
+            self.assertEqual(self.run_main("pull_request", pr, tmp, [item(1, block())])[0], 0)
+            self.assertEqual(self.run_main("pull_request", pr, tmp, [])[0], 1)
+            self.assertEqual(self.run_main("pull_request_review", pr, tmp, [item(1, block(sha=OLD))])[0], 1)
+            code, out = self.run_main("issue_comment", {"issue": {"number": 1, "pull_request": {}}}, tmp, [])
+            self.assertEqual(code, 0)
+            self.assertIn("FAIL", out)
+            self.assertEqual(self.run_main("issue_comment", {"issue": {"number": 1}}, tmp)[0], 0)
+
+    def test_missing_credentials_exit_2(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with mock.patch("sys.stderr", io.StringIO()):
+                self.assertEqual(check_review.main([]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

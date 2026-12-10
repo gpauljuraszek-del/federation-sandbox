@@ -14,3 +14,4 @@ Boundary case, known limits and unrun checks:
 
 Requested independent reviewer family:
 Reviewer records the full current SHA, command, observed result and verdict in a separate review. An eligible independent reviewer may merge after required CI passes and records why the change is worth accepting.
+The reviewer posts a `review-record` block (see AGENTS.md) on the exact head; the `review-record` check reads it. Append owner minutes to `owner-minutes.md`.

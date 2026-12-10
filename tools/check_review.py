@@ -1,0 +1,219 @@
+"""Require a machine-checked review record on the current PR head.
+
+Reads the pull request body, issue comments and review bodies through the
+GitHub API (read-only GITHUB_TOKEN) and looks for fenced blocks like:
+
+    ```review-record
+    builder: Jim  builder_family: gemini
+    reviewer: Roux  reviewer_family: claude
+    reviewed_sha: <40 hex characters>
+    verdict: approve
+    commands: python3 -m unittest discover -s tests; python3 tools/check_task.py 4
+    ```
+
+The latest valid record wins. It passes only if the families differ and are
+both known, reviewed_sha equals the PR's current head SHA, and the verdict is
+approve. All seats share one GitHub account, so this proves that a
+family-different review of the exact head was recorded, not who wrote it.
+
+Exit status: 0 pass, 1 fail, 2 error (missing input or API failure).
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+
+FAMILIES = ("claude", "gpt", "gemini", "grok", "muse", "other")
+VERDICTS = ("approve", "request-changes")
+KEYS = ("builder_family", "reviewer_family", "builder", "reviewer", "reviewed_sha", "verdict", "commands")
+REQUIRED = KEYS
+KEY_AT = re.compile(r"(?:^|\s{2,})(" + "|".join(KEYS) + r"):[ \t]*")
+UNKNOWN_KEY = re.compile(r"^\s*[A-Za-z_][\w-]*:\s")
+OPEN_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$")
+SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+class RecordError(ValueError):
+    """A review-record block that cannot be used."""
+
+
+def extract_blocks(text):
+    """Return the bodies of top-level ```review-record fences.
+
+    Fences of any other kind are skipped as a whole, so an example nested inside
+    a longer fence or quoted with '>' is not mistaken for a real record.
+    """
+    blocks, lines, i = [], (text or "").replace("\r\n", "\n").split("\n"), 0
+    while i < len(lines):
+        match = OPEN_FENCE.match(lines[i])
+        i += 1
+        if not match:
+            continue
+        fence, info = match.group(1), match.group(2)
+        close = re.compile(r"^ {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}[ \t]*$")
+        body = []
+        while i < len(lines) and not close.match(lines[i]):
+            body.append(lines[i])
+            i += 1
+        closed = i < len(lines)
+        i += 1
+        if info == "review-record" and closed:
+            blocks.append("\n".join(body))
+    return blocks
+
+
+def parse_record(block):
+    """Parse one block into a dict, or raise RecordError."""
+    fields, current = {}, None
+    for line in block.split("\n"):
+        if not line.strip():
+            continue
+        if current == "commands" and not KEY_AT.match(line) and not UNKNOWN_KEY.match(line):
+            fields["commands"] += " " + line.strip()
+            continue
+        position, found = 0, False
+        while True:
+            match = KEY_AT.search(line, position)
+            if not match:
+                break
+            found = True
+            key = match.group(1)
+            if key in fields:
+                raise RecordError(f"duplicate key: {key}")
+            start = match.end()
+            if key == "commands":
+                fields[key] = line[start:].strip()
+                current, position = key, len(line)
+                break
+            following = KEY_AT.search(line, start)
+            end = following.start() if following else len(line)
+            fields[key] = line[start:end].strip()
+            current, position = key, end
+        if not found:
+            raise RecordError(f"unrecognised line: {line.strip()[:60]}")
+    missing = [k for k in REQUIRED if not fields.get(k)]
+    if missing:
+        raise RecordError("missing or empty: " + ", ".join(missing))
+    for key in ("builder_family", "reviewer_family", "verdict", "reviewed_sha"):
+        fields[key] = fields[key].lower()
+    for key in ("builder_family", "reviewer_family"):
+        if fields[key] not in FAMILIES:
+            raise RecordError(f"{key} must be one of {', '.join(FAMILIES)}")
+    if fields["verdict"] not in VERDICTS:
+        raise RecordError("verdict must be approve or request-changes")
+    if not SHA.match(fields["reviewed_sha"]):
+        raise RecordError("reviewed_sha must be 40 lowercase hex characters")
+    return fields
+
+
+def evaluate(head_sha, items):
+    """Decide pass/fail. items is a list of (sort_key, source, text), any order.
+
+    Returns (ok, message). Malformed blocks are ignored when a valid record
+    exists, and reported when none does.
+    """
+    latest, problems = None, []
+    for sort_key, source, text in sorted(items, key=lambda item: item[0]):
+        for block in extract_blocks(text):
+            try:
+                latest = (source, parse_record(block))
+            except RecordError as error:
+                problems.append(f"{source}: {error}")
+    if latest is None:
+        if problems:
+            return False, "No valid review-record. " + "; ".join(problems)
+        return False, "No review-record block found in the PR body, comments or reviews."
+    source, record = latest
+    where = f"latest valid record ({source}, reviewer {record['reviewer']}, {record['reviewer_family']})"
+    if record["verdict"] != "approve":
+        return False, f"{where}: verdict is {record['verdict']}."
+    if "other" in (record["builder_family"], record["reviewer_family"]):
+        return False, f"{where}: family 'other' cannot establish independence."
+    if record["reviewer_family"] == record["builder_family"]:
+        return False, f"{where}: reviewer family equals builder family ({record['builder_family']})."
+    if record["reviewed_sha"] != head_sha.lower():
+        return False, f"{where}: reviewed {record['reviewed_sha'][:12]} but the PR head is {head_sha[:12]}."
+    return True, f"{where}: approved head {head_sha[:12]}; builder family {record['builder_family']}."
+
+
+def api_get(url, token):
+    """GET url and follow Link pagination; returns the combined JSON list/object."""
+    results = []
+    while url:
+        request = urllib.request.Request(url, headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "federation-sandbox-check-review",
+        })
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = json.load(response)
+            link = response.headers.get("Link", "")
+        if not isinstance(data, list):
+            return data
+        results.extend(data)
+        found = re.search(r'<([^>]+)>;\s*rel="next"', link)
+        url = found.group(1) if found else None
+    return results
+
+
+def pr_number(event_name, event, override=None):
+    """Return the PR number, or None if the event is not about a PR."""
+    if override:
+        return int(override)
+    if event_name == "issue_comment":
+        issue = event.get("issue", {})
+        return issue.get("number") if "pull_request" in issue else None
+    return (event.get("pull_request") or {}).get("number")
+
+
+def collect(repo, number, token, base="https://api.github.com"):
+    """Fetch (head_sha, items) for the PR through the API."""
+    prefix = f"{base}/repos/{repo}"
+    pr = api_get(f"{prefix}/pulls/{number}", token)
+    items = [(("0", pr.get("created_at", ""), 0), "PR body", pr.get("body") or "")]
+    for c in api_get(f"{prefix}/issues/{number}/comments?per_page=100", token):
+        items.append((("1", c["created_at"], c["id"]), f"comment {c['id']}", c.get("body") or ""))
+    for r in api_get(f"{prefix}/pulls/{number}/reviews?per_page=100", token):
+        if r.get("state") != "DISMISSED":
+            items.append((("1", r.get("submitted_at") or "", r["id"]), f"review {r['id']}", r.get("body") or ""))
+    return pr["head"]["sha"], items
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--pr", help="PR number (default: taken from the GitHub event)")
+    args = parser.parse_args(argv)
+    token, repo = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPOSITORY")
+    if not token or not repo:
+        print("GITHUB_TOKEN and GITHUB_REPOSITORY are required.", file=sys.stderr)
+        return 2
+    event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+    event = {}
+    if os.environ.get("GITHUB_EVENT_PATH"):
+        with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
+            event = json.load(handle)
+    number = pr_number(event_name, event, args.pr)
+    if number is None:
+        print("Not a pull request event; nothing to check.")
+        return 0
+    try:
+        head, items = collect(repo, number, token, os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    except (urllib.error.URLError, KeyError, ValueError) as error:
+        print(f"Could not read PR #{number}: {error}", file=sys.stderr)
+        return 2
+    ok, message = evaluate(head, items)
+    print(f"PR #{number}: {'PASS' if ok else 'FAIL'}: {message}")
+    if event_name == "issue_comment":
+        # An issue_comment run reports against the default branch commit, not the PR head,
+        # so it cannot gate the PR. The gating run is the pull_request or pull_request_review one.
+        print("::notice::issue_comment run is informational; post the record as a PR review to re-run the gating check.")
+        return 0
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

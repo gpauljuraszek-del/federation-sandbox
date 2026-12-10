@@ -59,6 +59,20 @@ python3 tools/check_task.py 2
 
 Use ticket number 2–6 for the second command. A missing component must fail its own acceptance check. CI checks linked pilot tickets and components already present. Additional independent cases and the sealed evaluation remain separate.
 
+## What GitHub enforces vs. what is recorded
+
+Every seat (Claude, Gemini, Codex, Muse, Grok, and Ash himself) posts as the single account `gpauljuraszek-del`, so GitHub cannot tell the seats apart.
+
+| Rule | Status |
+| --- | --- |
+| `public-tests` passes on the PR head | Enforced by GitHub (required check on `protect-main`) |
+| `review-record` passes on the PR head | Enforced by GitHub once added to the required checks. It requires a `review-record` block (format in [AGENTS.md](AGENTS.md)) with a reviewer family different from the builder family, the exact current head SHA and verdict `approve`. |
+| No force-push, no branch deletion on `main` | Enforced by GitHub |
+| Who the builder, reviewer and merger really were | **Self-reported.** The record is typed by whoever posts it. It proves that a family-different review of the exact head was recorded and is consistent, not who wrote it or which model ran. |
+| The reviewer actually ran the commands, builder is not the merger, one builder per ticket | **Recorded only.** Checked by reading the PR, not by GitHub. |
+
+Native GitHub approvals are not used because they would all come from the same account. Treat this as a consistency check among cooperating seats, not as protection against a seat that lies. Anything needing real separation of identities (separate accounts or GitHub Apps per seat) is a decision for Ash.
+
 ## Operator controls
 
-Use the [PR template](.github/pull_request_template.md), [scoreboard](scoreboard/README.md) and [owner-time log](owner-minutes.md). Use current included entitlements only, with $0 additional spend. Restrict agent triggers to the owner, scope credentials to this repository, and keep hidden tests elsewhere. Confirm each builder separately with one authorized real task. If the pilot must stop, cancel active jobs and disable both GitHub and provider-side triggers.
+Use the [PR template](.github/pull_request_template.md), [scoreboard](scoreboard/README.md) and [owner-time log](owner-minutes.md). Every seat appends the owner minutes its work cost to `owner-minutes.md`, including an observed zero. Use current included entitlements only, with $0 additional spend. Restrict agent triggers to the owner, scope credentials to this repository, and keep hidden tests elsewhere. Confirm each builder separately with one authorized real task. If the pilot must stop, cancel active jobs and disable both GitHub and provider-side triggers.
