@@ -226,6 +226,15 @@ class ReadSourceTests(unittest.TestCase):
         self.assertNotIn("verdict: approve\ncommands", text)
         self.assertFalse(evaluate(HEAD, [item(1, text)])[0])
 
+    def test_extra_fence_nested_in_quote_or_list_fails_closed(self):
+        approval = block().split("Review done.\n\n")[1]
+        quoted = "> ```text\n> unrelated\n> ````\n\n" + approval
+        listed = "-   item\n\n    ```text\n    unrelated\n    ````\n\n" + approval
+        for text in (quoted, listed):
+            self.assertFalse(evaluate(HEAD, [item(1, text)])[0], text)
+            self.unreadable_after_approval(text)
+        self.assertTrue(evaluate(HEAD, [item(1, approval)])[0])
+
     def test_crlf_and_tilde_fences(self):
         self.assertEqual(len(read_source(block().replace("\n", "\r\n"))[0]), 1)
         self.assertEqual(len(read_source(block().replace("```", "~~~"))[0]), 1)

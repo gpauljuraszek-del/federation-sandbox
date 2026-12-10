@@ -41,6 +41,7 @@ KEYS = ("builder_family", "reviewer_family", "builder", "reviewer", "reviewed_sh
 REQUIRED = KEYS
 KEY_AT = re.compile(r"(?:^| {2,})(" + "|".join(KEYS) + r"):[ \t]*")
 UNKNOWN_KEY = re.compile(r"^\s*[A-Za-z_][\w-]*:\s")
+FENCE_ANYWHERE = re.compile(r"^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]*)*[ \t>]*(?:`{3,}|~{3,})")
 OPEN_FENCE = re.compile(r"^ {0,3}(?:(`{3,})[ \t]*([^`\s]*)[^`]*|(~{3,})[ \t]*(\S*).*)$")
 RAW_HTML = re.compile(r"<[A-Za-z/!?]")
 LOOKS_LIKE_RECORD = re.compile(r"[`~]{3,}[ \t]*review-record")
@@ -90,7 +91,11 @@ def read_source(text):
             blocks.append("\n".join(body))
         else:
             others += 1
-    if others or len(blocks) != 1 or len(LOOKS_LIKE_RECORD.findall(text)) != 1:
+    # Any line that holds a run of three backticks or tildes after optional blockquote
+    # markers, list markers and whitespace is a fence line, wherever it is nested. The one
+    # record is made of exactly two: its opening and its closing fence.
+    fence_lines = sum(1 for line in lines if FENCE_ANYWHERE.match(line))
+    if others or len(blocks) != 1 or len(LOOKS_LIKE_RECORD.findall(text)) != 1 or fence_lines != 2:
         return [], "must contain exactly one fence, a closed column-0 review-record fence, and no quoted, indented, unclosed or other fences"
     return blocks, None
 

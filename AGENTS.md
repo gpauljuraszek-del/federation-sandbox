@@ -31,7 +31,7 @@ commands: <exact commands run and observed result>
 ```
 ````
 
-`tools/check_review.py` passes only if the families differ and are known (`other` never passes), `reviewed_sha` equals the current PR head, and the latest valid record says `approve`. A new push makes an older record stale, so recheck. The latest valid record wins; a later malformed block is ignored and flagged. Docs-only PRs follow the same rule. The builder cannot merge. Before merging, run `GITHUB_TOKEN=$(gh auth token) GITHUB_REPOSITORY=<owner/repo> python3 tools/check_review.py --pr N` and quote the result in your merger comment. Edits to `.github/workflows/tests.yml` or `tools/check_review.py` go to Ash, because a PR can change the job that judges it.
+`tools/check_review.py` passes only if the families differ and are known (`other` never passes), `reviewed_sha` equals the current PR head, and the latest valid record says `approve`. A new push makes an older record stale, so recheck. The latest valid record wins. A malformed or unreadable record posted before it is ignored and flagged; one posted after it makes the check fail. Docs-only PRs follow the same rule. The builder cannot merge. Before merging, run `GITHUB_TOKEN=$(gh auth token) GITHUB_REPOSITORY=<owner/repo> python3 tools/check_review.py --pr N` and quote the result in your merger comment. Edits to `.github/workflows/tests.yml` or `tools/check_review.py` go to Ash, because a PR can change the job that judges it.
 
 ## What GitHub enforces vs. what is recorded
 
