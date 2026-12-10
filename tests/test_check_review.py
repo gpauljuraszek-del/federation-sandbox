@@ -66,8 +66,23 @@ class EvaluateTests(unittest.TestCase):
     def test_input_order_does_not_matter(self):
         self.assertTrue(evaluate(HEAD, [item(2, block()), item(1, block(sha=OLD))])[0])
 
-    def test_malformed_later_block_is_ignored_when_a_valid_one_exists(self):
-        self.assertTrue(evaluate(HEAD, [item(1, block()), item(2, "```review-record\nnonsense\n```")])[0])
+    def test_unreadable_later_block_fails_but_earlier_one_is_ignored(self):
+        bad = "```review-record\nnonsense\n```"
+        ok, message = evaluate(HEAD, [item(1, block()), item(2, bad)])
+        self.assertFalse(ok)
+        self.assertIn("later review-record cannot be read", message)
+        ok, message = evaluate(HEAD, [item(1, bad), item(2, block())])
+        self.assertTrue(ok, message)
+        self.assertIn("ignored earlier unreadable", message)
+
+    def test_request_changes_sharing_a_line_with_commands_is_read(self):
+        later = block(verdict="request-changes").replace(
+            "python3 tools/check_task.py 4\n", "python3 tools/check_task.py 4  verdict: request-changes\n"
+        ).replace("verdict: request-changes\ncommands", "commands")
+        self.assertIn("verdict: request-changes\n", later)
+        ok, message = evaluate(HEAD, [item(1, block()), item(2, later)])
+        self.assertFalse(ok)
+        self.assertIn("request-changes", message)
 
     def test_unknown_family_other_cannot_pass(self):
         self.assertFalse(evaluate(HEAD, [item(1, block("other", "claude"))])[0])
@@ -132,17 +147,19 @@ class ExtractTests(unittest.TestCase):
     def test_tilde_fence_with_backtick_info_is_a_fence(self):
         self.assertEqual(extract_blocks("~~~~ example `literal`\n" + block() + "~~~~\n"), [])
 
-    def test_text_with_html_comment_opener_fails_closed(self):
+    def test_text_with_raw_html_fails_closed(self):
         cases = [
             "<!--\n" + block() + "-->\n",
             "<!-- " + block().replace("\n", " ") + " -->",
             "The HTML opener is `<!--`.\n\n" + block(),
+            "<pre>\n" + block() + "</pre>\n",
+            "<details><code>\n" + block() + "</code></details>",
             "~~~review-record<!-- note -->\n" + block().split("```review-record\n")[1].split("```")[0] + "~~~\n",
         ]
         for text in cases:
             ok, message = evaluate(HEAD, [item(1, text)])
             self.assertFalse(ok, text)
-            self.assertIn("HTML comment", message)
+            self.assertIn("raw HTML", message)
         self.assertTrue(evaluate(HEAD, [item(1, block()), item(2, "<!-- bot marker -->\nthanks")])[0])
 
     def test_unclosed_fence_is_not_a_record(self):

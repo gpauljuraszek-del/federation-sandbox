@@ -17,9 +17,9 @@ approve. All seats share one GitHub account, so a passing check means a record
 *claiming* a family-different review of the exact head exists, not who wrote it,
 which model ran, or that the commands were run.
 
-A source (body, comment or review) that mentions review-record and also contains an
-HTML comment opener is ignored, because hidden markup could make the rendered text differ
-from what is scanned. Fences must start at column 0.
+A source (body, comment or review) that mentions review-record and also contains raw
+HTML such as <!-- or <pre> is ignored, because the rendered text could differ from what
+is scanned. An unreadable record posted after the latest valid one makes the check fail. Fences must start at column 0.
 
 Exit status: 0 pass, 1 fail, 2 error (missing input or API failure).
 """
@@ -38,6 +38,7 @@ REQUIRED = KEYS
 KEY_AT = re.compile(r"(?:^|\s{2,})(" + "|".join(KEYS) + r"):[ \t]*")
 UNKNOWN_KEY = re.compile(r"^\s*[A-Za-z_][\w-]*:\s")
 OPEN_FENCE = re.compile(r"^ {0,3}(?:(`{3,})[ \t]*([^`\s]*)[^`]*|(~{3,})[ \t]*(\S*).*)$")
+RAW_HTML = re.compile(r"<(?:!--|pre\b|code\b|script\b|style\b|textarea\b|xmp\b)", re.I)
 SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -96,10 +97,6 @@ def parse_record(block):
             if key in fields:
                 raise RecordError(f"duplicate key: {key}")
             start = match.end()
-            if key == "commands":
-                fields[key] = line[start:].strip()
-                current, position = key, len(line)
-                break
             following = KEY_AT.search(line, start)
             end = following.start() if following else len(line)
             fields[key] = line[start:end].strip()
@@ -126,25 +123,31 @@ def evaluate(head_sha, items):
     Returns (ok, message). Malformed blocks are ignored when a valid record
     exists, and reported when none does.
     """
-    latest, problems = None, []
+    latest, problems, position = None, [], 0
     for sort_key, source, text in sorted(items, key=lambda item: item[0]):
-        if "review-record" in (text or "") and "<!--" in text:
-            # Hidden markup can make rendered text differ from what is scanned; fail closed.
-            problems.append(f"{source}: ignored because it contains an HTML comment opener")
+        if "review-record" in (text or "") and RAW_HTML.search(text):
+            # Raw HTML can make rendered text differ from what is scanned; fail closed.
+            problems.append((position, f"{source}: ignored because it contains raw HTML (comment, pre, code, script, style, textarea)"))
+            position += 1
             continue
         for block in extract_blocks(text):
+            position += 1
             try:
-                latest = (source, parse_record(block))
+                latest = (source, parse_record(block), position)
             except RecordError as error:
-                problems.append(f"{source}: {error}")
+                problems.append((position, f"{source}: {error}"))
     if latest is None:
         if problems:
-            return False, "No valid review-record. " + "; ".join(problems)
+            return False, "No valid review-record. " + "; ".join(m for _, m in problems)
         return False, "No review-record block found in the PR body, comments or reviews."
-    source, record = latest
+    source, record, found_at = latest
+    later = [m for at, m in problems if at > found_at]
+    if later:
+        # A newer record that cannot be read may have been meant to withdraw the approval.
+        return False, "A later review-record cannot be read, so the earlier approval is not trusted: " + "; ".join(later)
     where = f"latest valid record ({source}, reviewer {record['reviewer']}, {record['reviewer_family']})"
     if problems:
-        where += " [ignored malformed block(s): " + "; ".join(problems) + "]"
+        where += " [ignored earlier unreadable block(s): " + "; ".join(m for _, m in problems) + "]"
     if record["verdict"] != "approve":
         return False, f"{where}: verdict is {record['verdict']}."
     if "other" in (record["builder_family"], record["reviewer_family"]):
