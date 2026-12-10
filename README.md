@@ -68,8 +68,10 @@ Every seat (Claude, Gemini, Codex, Muse, Grok, and Ash himself) posts as the sin
 | `public-tests` passes on the PR head | Enforced by GitHub (required check on `protect-main`) |
 | `review-record` passes on the PR head | Enforced by GitHub once added to the required checks. It requires a `review-record` block (format in [AGENTS.md](AGENTS.md)) with a reviewer family different from the builder family, the exact current head SHA and verdict `approve`. |
 | No force-push, no branch deletion on `main` | Enforced by GitHub |
-| Who the builder, reviewer and merger really were | **Self-reported.** The record is typed by whoever posts it. It proves that a family-different review of the exact head was recorded and is consistent, not who wrote it or which model ran. |
+| Who the builder, reviewer and merger really were | **Self-reported.** The record is typed by whoever posts it. It shows that a record *claiming* a family-different review of the exact head exists and is consistent. It does not show who wrote it, which model ran, or that the commands were run. |
 | The reviewer actually ran the commands, builder is not the merger, one builder per ticket | **Recorded only.** Checked by reading the PR, not by GitHub. |
+
+Known gaps: a PR that edits `.github/workflows/tests.yml` can change or skip the job, because this repository has no organization-level required-workflow rule, so any change to the workflow or to `tools/check_review.py` goes to Ash. A record posted as a plain comment and later edited or deleted does not re-run the gating check (only PR reviews, PR-body edits and pushes do), so a merger runs `python3 tools/check_review.py --pr N` (with `GITHUB_TOKEN` and `GITHUB_REPOSITORY` set) immediately before merging and quotes its output.
 
 Native GitHub approvals are not used because they would all come from the same account. Treat this as a consistency check among cooperating seats, not as protection against a seat that lies. Anything needing real separation of identities (separate accounts or GitHub Apps per seat) is a decision for Ash.
 

@@ -32,7 +32,7 @@ KEYS = ("builder_family", "reviewer_family", "builder", "reviewer", "reviewed_sh
 REQUIRED = KEYS
 KEY_AT = re.compile(r"(?:^|\s{2,})(" + "|".join(KEYS) + r"):[ \t]*")
 UNKNOWN_KEY = re.compile(r"^\s*[A-Za-z_][\w-]*:\s")
-OPEN_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$")
+OPEN_FENCE = re.compile(r"^ {0,3}(?:(`{3,})[ \t]*([^`\s]*)[^`]*|(~{3,})[ \t]*(\S*).*)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -40,19 +40,42 @@ class RecordError(ValueError):
     """A review-record block that cannot be used."""
 
 
+def visible(line, hidden):
+    """Remove <!-- ... --> text from one line. Returns (visible_text, still_hidden)."""
+    out = []
+    while line:
+        if hidden:
+            end = line.find("-->")
+            if end < 0:
+                return "".join(out), True
+            hidden, line = False, line[end + 3:]
+        else:
+            start = line.find("<!--")
+            if start < 0:
+                out.append(line)
+                break
+            out.append(line[:start])
+            hidden, line = True, line[start + 4:]
+    return "".join(out), hidden
+
+
 def extract_blocks(text):
     """Return the bodies of top-level ```review-record fences.
 
     Fences of any other kind are skipped as a whole, so an example nested inside
-    a longer fence or quoted with '>' is not mistaken for a real record.
+    a longer fence or quoted with '>' is not mistaken for a real record. Text
+    inside HTML comments is invisible to readers and is ignored. The fence label
+    is case-sensitive.
     """
-    blocks, lines, i = [], (text or "").replace("\r\n", "\n").split("\n"), 0
+    lines, blocks, i, hidden = (text or "").replace("\r\n", "\n").split("\n"), [], 0, False
     while i < len(lines):
-        match = OPEN_FENCE.match(lines[i])
+        shown, hidden = visible(lines[i], hidden)
         i += 1
+        match = OPEN_FENCE.match(shown)
         if not match:
             continue
-        fence, info = match.group(1), match.group(2)
+        fence = match.group(1) or match.group(3)
+        info = match.group(2) if match.group(1) else match.group(4)
         close = re.compile(r"^ {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}[ \t]*$")
         body = []
         while i < len(lines) and not close.match(lines[i]):
@@ -69,17 +92,19 @@ def parse_record(block):
     """Parse one block into a dict, or raise RecordError."""
     fields, current = {}, None
     for line in block.split("\n"):
-        if not line.strip():
+        line = line.strip()
+        if not line:
             continue
         if current == "commands" and not KEY_AT.match(line) and not UNKNOWN_KEY.match(line):
             fields["commands"] += " " + line.strip()
             continue
-        position, found = 0, False
+        if not KEY_AT.match(line):
+            raise RecordError(f"line must start with a known key (keys are case-sensitive): {line[:60]}")
+        position = 0
         while True:
             match = KEY_AT.search(line, position)
             if not match:
                 break
-            found = True
             key = match.group(1)
             if key in fields:
                 raise RecordError(f"duplicate key: {key}")
@@ -92,8 +117,6 @@ def parse_record(block):
             end = following.start() if following else len(line)
             fields[key] = line[start:end].strip()
             current, position = key, end
-        if not found:
-            raise RecordError(f"unrecognised line: {line.strip()[:60]}")
     missing = [k for k in REQUIRED if not fields.get(k)]
     if missing:
         raise RecordError("missing or empty: " + ", ".join(missing))
@@ -111,6 +134,7 @@ def parse_record(block):
 
 def evaluate(head_sha, items):
     """Decide pass/fail. items is a list of (sort_key, source, text), any order.
+    sort_key is (timestamp, rank, id); the PR body has rank 0, comments 1, reviews 2.
 
     Returns (ok, message). Malformed blocks are ignored when a valid record
     exists, and reported when none does.
@@ -128,6 +152,8 @@ def evaluate(head_sha, items):
         return False, "No review-record block found in the PR body, comments or reviews."
     source, record = latest
     where = f"latest valid record ({source}, reviewer {record['reviewer']}, {record['reviewer_family']})"
+    if problems:
+        where += " [ignored malformed block(s): " + "; ".join(problems) + "]"
     if record["verdict"] != "approve":
         return False, f"{where}: verdict is {record['verdict']}."
     if "other" in (record["builder_family"], record["reviewer_family"]):
@@ -171,15 +197,21 @@ def pr_number(event_name, event, override=None):
 
 
 def collect(repo, number, token, base="https://api.github.com"):
-    """Fetch (head_sha, items) for the PR through the API."""
+    """Fetch (head_sha, items) for the PR through the API.
+
+    Order is by timestamp: the PR body counts as posted when the PR was created, a comment
+    as of its last edit, a review when it was submitted. Pending and dismissed reviews are
+    skipped.
+    """
     prefix = f"{base}/repos/{repo}"
     pr = api_get(f"{prefix}/pulls/{number}", token)
-    items = [(("0", pr.get("created_at", ""), 0), "PR body", pr.get("body") or "")]
+    items = [((pr.get("created_at", ""), 0, 0), "PR body", pr.get("body") or "")]
     for c in api_get(f"{prefix}/issues/{number}/comments?per_page=100", token):
-        items.append((("1", c["created_at"], c["id"]), f"comment {c['id']}", c.get("body") or ""))
+        stamp = c.get("updated_at") or c["created_at"]
+        items.append(((stamp, 1, c["id"]), f"comment {c['id']}", c.get("body") or ""))
     for r in api_get(f"{prefix}/pulls/{number}/reviews?per_page=100", token):
-        if r.get("state") != "DISMISSED":
-            items.append((("1", r.get("submitted_at") or "", r["id"]), f"review {r['id']}", r.get("body") or ""))
+        if r.get("state") not in ("DISMISSED", "PENDING") and r.get("submitted_at"):
+            items.append(((r["submitted_at"], 2, r["id"]), f"review {r['id']}", r.get("body") or ""))
     return pr["head"]["sha"], items
 
 
@@ -205,7 +237,12 @@ def main(argv=None):
     except (urllib.error.URLError, KeyError, ValueError) as error:
         print(f"Could not read PR #{number}: {error}", file=sys.stderr)
         return 2
-    ok, message = evaluate(head, items)
+    event_head = ((event.get("pull_request") or {}).get("head") or {}).get("sha")
+    if event_head and event_head.lower() != head.lower():
+        # The run was triggered for an older head; a newer run covers the current one.
+        ok, message = False, f"this run was triggered for head {event_head[:12]} but the PR head is now {head[:12]}."
+    else:
+        ok, message = evaluate(head, items)
     print(f"PR #{number}: {'PASS' if ok else 'FAIL'}: {message}")
     if event_name == "issue_comment":
         # An issue_comment run reports against the default branch commit, not the PR head,

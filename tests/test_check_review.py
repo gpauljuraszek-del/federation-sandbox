@@ -25,7 +25,7 @@ def block(builder_family="gemini", reviewer_family="claude", sha=HEAD, verdict="
 
 
 def item(n, text, source=None):
-    return (("1", f"2026-12-10T12:{n:02d}:00Z", n), source or f"comment {n}", text)
+    return ((f"2026-12-10T12:{n:02d}:00Z", 1, n), source or f"comment {n}", text)
 
 
 class EvaluateTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class EvaluateTests(unittest.TestCase):
         self.assertIn("PR head", message)
 
     def test_missing_block_fails(self):
-        ok, message = evaluate(HEAD, [item(1, "Looks good to me, approve."), (("0", "", 0), "PR body", None)])
+        ok, message = evaluate(HEAD, [item(1, "Looks good to me, approve."), (("", 0, 0), "PR body", None)])
         self.assertFalse(ok)
         self.assertIn("No review-record", message)
 
@@ -78,7 +78,7 @@ class EvaluateTests(unittest.TestCase):
         self.assertTrue(evaluate(HEAD, [item(1, text)])[0])
 
     def test_record_in_pr_body_counts(self):
-        self.assertTrue(evaluate(HEAD, [(("0", "", 0), "PR body", block())])[0])
+        self.assertTrue(evaluate(HEAD, [(("", 0, 0), "PR body", block())])[0])
 
 
 class ParseTests(unittest.TestCase):
@@ -105,6 +105,8 @@ class ParseTests(unittest.TestCase):
             ("short sha", base.replace(HEAD, "abc123")),
             ("duplicate key", base + "verdict: approve\n"),
             ("unknown line", base + "notes: ok\n"),
+            ("text before a key", base.replace("verdict:", "example  verdict:")),
+            ("uppercase key", base.replace("verdict:", "Verdict:")),
             ("empty commands", base.replace("commands: ", "commands:")
                 .replace("python3 -m unittest discover -s tests; python3 tools/check_task.py 4", "")),
         ]:
@@ -120,6 +122,15 @@ class ExtractTests(unittest.TestCase):
         for text in (quoted, nested, other_fence):
             self.assertEqual(extract_blocks(text), [], text)
 
+    def test_hidden_or_odd_fences_are_not_records(self):
+        html = "<!--\n" + block() + "-->\n"
+        inline = "<!-- " + block().replace("\n", " ") + " -->"
+        tilde_info = "~~~~ example `literal`\n" + block() + "~~~~\n"
+        for text in (html, inline, tilde_info):
+            self.assertEqual(extract_blocks(text), [], text)
+        after_comment = "<!-- note -->\n" + block()
+        self.assertEqual(len(extract_blocks(after_comment)), 1)
+
     def test_unclosed_fence_is_not_a_record(self):
         self.assertEqual(extract_blocks("```review-record\nbuilder: x\n"), [])
 
@@ -127,6 +138,51 @@ class ExtractTests(unittest.TestCase):
         text = block().replace("\n", "\r\n")
         self.assertEqual(len(extract_blocks(text)), 1)
         self.assertEqual(len(extract_blocks(block().replace("```", "~~~"))), 1)
+
+
+class CollectTests(unittest.TestCase):
+    def collect(self, pr, comments, reviews):
+        with mock.patch.object(check_review, "api_get", side_effect=[pr, comments, reviews]):
+            return check_review.collect("o/r", 1, "t")
+
+    def test_order_edits_pending_and_dismissed(self):
+        pr = {"head": {"sha": HEAD}, "body": block(), "created_at": "2026-12-10T12:00:00Z"}
+        comments = [{"id": 1, "created_at": "2026-12-10T12:01:00Z", "updated_at": "2026-12-10T12:05:00Z",
+                     "body": block(verdict="request-changes")}]
+        reviews = [
+            {"id": 2, "state": "COMMENTED", "submitted_at": "2026-12-10T12:02:00Z", "body": block()},
+            {"id": 3, "state": "PENDING", "submitted_at": None, "body": block(verdict="request-changes")},
+            {"id": 4, "state": "DISMISSED", "submitted_at": "2026-12-10T12:09:00Z", "body": block(verdict="request-changes")},
+        ]
+        head, items = self.collect(pr, comments, reviews)
+        self.assertEqual(head, HEAD)
+        self.assertEqual(sorted(i[1] for i in items), ["PR body", "comment 1", "review 2"])
+        ok, message = evaluate(head, items)  # the comment was edited to request-changes after the approval
+        self.assertFalse(ok, message)
+        reviews[0]["submitted_at"] = "2026-12-10T12:06:00Z"  # a later approval review supersedes it
+        self.assertTrue(evaluate(*self.collect(pr, comments, reviews))[0])
+
+    def test_null_bodies_are_tolerated(self):
+        pr = {"head": {"sha": HEAD}, "body": None, "created_at": "2026-12-10T12:00:00Z"}
+        head, items = self.collect(pr, [{"id": 1, "created_at": "t", "body": None}], [])
+        self.assertFalse(evaluate(head, items)[0])
+
+    def test_api_get_follows_pagination(self):
+        class Response(io.BytesIO):
+            def __init__(self, data, link=""):
+                super().__init__(json.dumps(data).encode())
+                self.headers = {"Link": link}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        pages = [Response([1], '<https://api.example/p2>; rel="next"'), Response([2])]
+        with mock.patch.object(check_review.urllib.request, "urlopen", side_effect=pages) as opened:
+            self.assertEqual(check_review.api_get("https://api.example/p1", "t"), [1, 2])
+        self.assertEqual(opened.call_count, 2)
 
 
 class EventTests(unittest.TestCase):
@@ -159,6 +215,16 @@ class EventTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("FAIL", out)
             self.assertEqual(self.run_main("issue_comment", {"issue": {"number": 1}}, tmp)[0], 0)
+
+    def test_event_head_mismatch_fails(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            event = {"pull_request": {"number": 1, "head": {"sha": OLD}}}
+            code, out = self.run_main("pull_request", event, tmp, [item(1, block())])
+            self.assertEqual(code, 1)
+            self.assertIn("triggered for head", out)
+            event["pull_request"]["head"]["sha"] = HEAD
+            self.assertEqual(self.run_main("pull_request", event, tmp, [item(1, block())])[0], 0)
 
     def test_missing_credentials_exit_2(self):
         with mock.patch.dict(os.environ, {}, clear=True):

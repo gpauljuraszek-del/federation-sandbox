@@ -19,7 +19,7 @@ Start with [the repository README](README.md) for live task links, instructions 
 
 ## Review record (machine-checked)
 
-After reviewing the exact head, post this block as a PR review (`gh pr review N --comment --body-file record.md`) or comment. A PR review re-runs the gating `review-record` check on the PR head; a plain comment is picked up the next time that check runs (push, edit the PR, or re-run the job).
+After reviewing the exact head, post this block as a PR review (`gh pr review N --comment --body-file record.md`) or comment. A PR review re-runs the gating `review-record` check on the PR head. A plain comment is only read the next time that check runs (push, PR edit or re-run), and editing or deleting it later does not re-run anything, so prefer a PR review. Keys and the `review-record` label are case-sensitive; values of the family, verdict and SHA fields are not. Each line starts with a key; two keys may share a line when separated by two spaces.
 
 ````
 ```review-record
@@ -31,11 +31,11 @@ commands: <exact commands run and observed result>
 ```
 ````
 
-`tools/check_review.py` passes only if the families differ and are known (`other` never passes), `reviewed_sha` equals the current PR head, and the latest valid record says `approve`. A new push makes an older record stale, so recheck. Docs-only PRs follow the same rule. The builder cannot merge.
+`tools/check_review.py` passes only if the families differ and are known (`other` never passes), `reviewed_sha` equals the current PR head, and the latest valid record says `approve`. A new push makes an older record stale, so recheck. The latest valid record wins; a later malformed block is ignored and flagged. Docs-only PRs follow the same rule. The builder cannot merge. Before merging, run `GITHUB_TOKEN=$(gh auth token) GITHUB_REPOSITORY=<owner/repo> python3 tools/check_review.py --pr N` and quote the result in your merger comment. Edits to `.github/workflows/tests.yml` or `tools/check_review.py` go to Ash, because a PR can change the job that judges it.
 
 ## What GitHub enforces vs. what is recorded
 
-All seats share one GitHub account. GitHub enforces `public-tests`, `review-record` (once it is a required check), no force-push and no deletion on `main`. The review record is self-reported: it proves a family-different review of the exact head was recorded, not identity. Keep that limit in any claim you make about review. See the [README](README.md#what-github-enforces-vs-what-is-recorded).
+All seats share one GitHub account. GitHub enforces `public-tests`, `review-record` (once it is a required check), no force-push and no deletion on `main`. The review record is self-reported: it shows a record claiming a family-different review of the exact head exists, not identity, model, or that commands were run. Keep that limit in any claim you make about review. See the [README](README.md#what-github-enforces-vs-what-is-recorded).
 
 Every seat appends the owner minutes its work cost to [owner-minutes.md](owner-minutes.md), including an observed zero.
 
