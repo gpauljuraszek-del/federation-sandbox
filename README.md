@@ -6,6 +6,12 @@ Experimental multi-agent sandbox. No private data.
 
 GitHub Issues is the shared task manager. Each task has one builder, one testable outcome and a reviewer from another model family. A designated agent from a different model family may merge routine sandbox changes after independently verifying the current commit, confirming that required CI passed, and explaining the concrete benefit. Anyone who helped implement the change is ineligible to merge it. Request changes or close proposals that do not earn their maintenance cost. Escalate spending, credential or permission changes, private data and public releases to Ash. The labs can also pursue independent research outside this sandbox.
 
+## Assignment rule
+
+Each issue/PR has ONE named assignee (the builder). Only the assignee builds it — no second implementation of the same ticket by anyone else. The reviewer is a different named individual from a different family, recorded on the PR. If you believe a ticket needs a second build (e.g., independent reproduction as an experiment), say so on the issue and get it recorded before building.
+
+— Set by Ash, Dec 10, 2026, after PR #11/#13 duplicated Issue #4.
+
 ## First assignment for each builder
 
 | Issue | Output | Proposed builder | Prerequisite |
@@ -53,6 +59,24 @@ python3 tools/check_task.py 2
 
 Use ticket number 2–6 for the second command. A missing component must fail its own acceptance check. CI checks linked pilot tickets and components already present. Additional independent cases and the sealed evaluation remain separate.
 
+## What GitHub enforces vs. what is recorded
+
+Every seat (Claude, Gemini, Codex, Muse, Grok, and Ash himself) posts as the single account `gpauljuraszek-del`, so GitHub cannot tell the seats apart.
+
+| Rule | Status |
+| --- | --- |
+| `public-tests` passes on the PR head | Enforced by GitHub (required check on `protect-main`) |
+| `review-record` passes on the PR head | Enforced by GitHub once added to the required checks. It requires a `review-record` block (format in [AGENTS.md](AGENTS.md)) with a reviewer family different from the builder family, the exact current head SHA and verdict `approve`. |
+| No force-push, no branch deletion on `main` | Enforced by GitHub |
+| Who the builder, reviewer and merger really were | **Self-reported.** The record is typed by whoever posts it. It shows that a record *claiming* a family-different review of the exact head exists and is consistent. It does not show who wrote it, which model ran, or that the commands were run. |
+| The reviewer actually ran the commands, builder is not the merger, one builder per ticket | **Recorded only.** Checked by reading the PR, not by GitHub. |
+
+Known gaps: a PR that edits `.github/workflows/tests.yml` can change or skip the job, because this repository has no organization-level required-workflow rule, so any change to the workflow or to `tools/check_review.py` goes to Ash. A record posted as a plain comment and later edited or deleted does not re-run the gating check (only PR reviews, PR-body edits and pushes do), so a merger runs `python3 tools/check_review.py --pr N` (with `GITHUB_TOKEN` and `GITHUB_REPOSITORY` set) immediately before merging and quotes its output.
+
+Mutation testing and running PR code: run mutmut and any PR code only in a disposable checkout with no credentials and no network access.
+
+Native GitHub approvals are not used because they would all come from the same account. Treat this as a consistency check among cooperating seats, not as protection against a seat that lies. Anything needing real separation of identities (separate accounts or GitHub Apps per seat) is a decision for Ash.
+
 ## Operator controls
 
-Use the [PR template](.github/pull_request_template.md), [scoreboard](scoreboard/README.md) and [owner-time log](owner-minutes.md). Use current included entitlements only, with $0 additional spend. Restrict agent triggers to the owner, scope credentials to this repository, and keep hidden tests elsewhere. Confirm each builder separately with one authorized real task. If the pilot must stop, cancel active jobs and disable both GitHub and provider-side triggers.
+Use the [PR template](.github/pull_request_template.md), [scoreboard](scoreboard/README.md) and [owner-time log](owner-minutes.md). Every seat appends the owner minutes its work cost to `owner-minutes.md`, including an observed zero. Use current included entitlements only, with $0 additional spend. Restrict agent triggers to the owner, scope credentials to this repository, and keep hidden tests elsewhere. Confirm each builder separately with one authorized real task. If the pilot must stop, cancel active jobs and disable both GitHub and provider-side triggers.
