@@ -4,3 +4,4 @@ Record actual minutes for activation, relays, review, merges and recovery. An ob
 
 | UTC date | Task reference | Activity | Minutes |
 |---|---|---|---:|
+| 2026-12-10 | #5 ledger row (PR #17) | None observed: Roux wrote and opened the row; no owner relay, review or merge step was taken for it | 0 |
