@@ -5,3 +5,4 @@ Record actual minutes for activation, relays, review, merges and recovery. An ob
 | UTC date | Task reference | Activity | Minutes |
 |---|---|---|---:|
 | 2026-12-10 | #5 ledger row (PR #17) | None observed: Roux wrote and opened the row; no owner relay, review or merge step was taken for it | 0 |
+| 2026-12-11 | #6 / PR #15 and its ledger row | None observed: Roux built #6 and wrote this row; Gracie reviewed and a non-builder seat merged without an owner relay | 0 |
