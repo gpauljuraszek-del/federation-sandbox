@@ -1,0 +1,33 @@
+name: review-record
+# The required `review-record` check runs only when a PR review is posted, edited or dismissed.
+# It is deliberately not triggered by `pull_request`: a pull_request run on a new head always
+# fails (no record exists yet), and GitHub keeps counting that failed run next to the later
+# passing pull_request_review run, so the PR stays blocked. With a single trigger, a head has
+# no `review-record` check until a review is posted ("Expected" blocks the merge), and the
+# newest run of this workflow decides. Post the record as a PR review.
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+jobs:
+  review-record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Check out the default branch, not the PR, so a PR cannot edit the checker that judges it.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Require a review record on the current head
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f tools/check_review.py ]; then
+            echo "::error::The default branch has no tools/check_review.py, so there is no trusted checker to run."
+            exit 1
+          fi
+          python3 tools/check_review.py
